@@ -167,6 +167,12 @@ fi
 
 # ── Build, sign, install, open ───────────────────────────────────────────
 step "Building and signing (a few minutes the first time)"
+APP="$DERIVED/Build/Products/Debug-iphoneos/MedSearch.app"
+# THE LAST BUILD'S APP GOES FIRST (found in SnowCOM, 1 Nov): Xcode copies the app's code in
+# as one folder and, finding the folder there, does not copy it again when only the files
+# inside it have changed -- the old code is then signed and installed. Removing the built
+# app makes every build copy it fresh. (The renewal re-signs this same app.)
+rm -rf "$APP"
 if ! xcodebuild -project "$XCODEPROJ" -scheme MedSearch -configuration Debug \
       -destination "id=$DEVICE" -derivedDataPath "$DERIVED" \
       -allowProvisioningUpdates -allowProvisioningDeviceRegistration \
@@ -181,8 +187,18 @@ if ! xcodebuild -project "$XCODEPROJ" -scheme MedSearch -configuration Debug \
   fail "The build failed (full log: $LOG). Is the iPhone or iPad unlocked and nearby? If Xcode says
   the Apple ID needs attention, open Xcode › Settings › Accounts and sign in again."
 fi
-APP="$DERIVED/Build/Products/Debug-iphoneos/MedSearch.app"
 [ -d "$APP" ] || fail "The build left no app at $APP (full log: $LOG)."
+# AND CHECKED: the code in the app is the code here, or nothing is installed.
+STAGED="$IOS/build/medsearch/ios/xcode/MedSearch/app"
+for f in app.py VERSION medsearch/shell.py medsearch/chrome.py \
+         static/js/app.js static/css/app.css templates/index.html; do
+  cmp -s "$STAGED/$f" "$APP/app/$f" || fail "The app was built with an old copy of $f: nothing installed (full log: $LOG)."
+done
+# The shell's files are in ios/src/, the engine's and the interface's are the desktop app's own.
+for f in app.py VERSION medsearch/shell.py static/js/app.js; do
+  src="$IOS/src/$f"; [ -f "$src" ] || src="$IOS/../$f"
+  cmp -s "$src" "$APP/app/$f" || fail "The app's $f is not the one in the source: nothing installed (full log: $LOG)."
+done
 
 step "Installing on the iPhone"
 if ! out="$(xcrun devicectl device install app --device "$DEVICE" "$APP" 2>&1)"; then
