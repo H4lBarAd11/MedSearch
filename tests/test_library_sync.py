@@ -1,7 +1,3 @@
-# The library setup travels with the keys through iCloud Keychain (20 Oct):
-# the proxies, the active library and the library resources, as one item,
-# the newer of the two devices' winning. These run against a fake store;
-# the suite's HOME is a temporary folder and the real Keychain is off.
 import json
 
 import pytest
@@ -17,7 +13,6 @@ FBK = {"id": "fbk", "label": "FBK", "url": "https://ezproxy.fbk.eu/login?url="}
 
 @pytest.fixture
 def store(monkeypatch):
-    """A Keychain that syncs, held in a dict."""
     held = {}
     monkeypatch.setattr(secrets_store, "syncs", lambda: True)
     monkeypatch.setattr(secrets_store, "available", lambda: True)
@@ -45,8 +40,7 @@ def test_the_other_devices_newer_setup_comes_down_with_the_page(client, store):
 
 
 def test_the_first_meeting_merges_and_loses_nothing(client, store):
-    # The finding: the phone (UniTN only) synced first, then the Mac (all
-    # three, never stamped) took the phone's list and lost ASUIT and FBK.
+    # A device that never synced must not take the other's list and lose its own.
     unitn = {"id": "unitn", "label": "UniTN", "url": "https://ezp.biblio.unitn.it"}
     store["library_setup"] = json.dumps({"saved": 500, "institution_proxies": [unitn],
                                          "library_resources": {"on": ["clinicalkey"], "own": []}})
@@ -75,12 +69,12 @@ def test_the_active_library_stays_the_same_library(client, store):
     custom_a = {"label": "A", "url": "https://a.example.org"}
     custom_b = {"label": "B", "url": "https://b.example.org"}
     A.CONFIG["institution_proxies"] = [custom_a, custom_b]
-    A.CONFIG["active_proxy"] = 4                     # B: after the three predefined and A
+    A.CONFIG["active_proxy"] = 4  # B: after the three predefined and A
     A.CONFIG["library_setup_saved"] = 100
     store["library_setup"] = json.dumps({"saved": 200, "institution_proxies": [custom_b],
                                          "library_resources": {"on": [], "own": []}})
     client.get("/", base_url=BASE)
-    assert A.CONFIG["active_proxy"] == 3             # still B, now right after the three
+    assert A.CONFIG["active_proxy"] == 3
 
 
 def test_a_keychain_that_does_not_answer_changes_nothing(client, store, monkeypatch):

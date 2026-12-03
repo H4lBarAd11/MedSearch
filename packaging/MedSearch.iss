@@ -1,32 +1,10 @@
 ; MedSearch — the Windows installer (Inno Setup 6).
 ; Copyright 2026 Riccardo Nevoso. Licensed under the Apache License, Version 2.0.
-;
-; Installs dist\MedSearch (PyInstaller's build from MedSearch.spec) for the
-; person running it: into their own Programs folder, with no administrator
-; rights, a Start menu entry, and a Desktop icon unless they untick it (his
-; choice, 30 Sep). Built by packaging\build-windows.ps1.
-;
-; EDGE'S WEB ENGINE (WebView2) draws MedSearch's windows. Windows 11 has it, and
-; so do nearly all Windows 10 PCs; where it is missing, Setup downloads
-; Microsoft's own installer for it and runs that first.
-;
-; AN UPDATE IS THIS SETUP RUN AGAIN: it closes a running MedSearch, clears the
-; old program files and puts the new ones in place. The settings and keys are
-; not in the program folder (they are in the user's .medsearch folder and in
-; Credential Manager), so an update or an uninstall leaves them alone.
+; Per user, with no administrator rights. Settings and keys are outside the program folder,
+; so an update or an uninstall leaves them alone.
 
-; THE ARCHITECTURE: x64, or arm64 for Windows on ARM (/DArch=arm64, which
-; build-windows.ps1 passes when its Python is ARM64). Same AppId, same folder:
-; an ARM PC that ran the x64 build under emulation moves to the native one at
-; its next update. The x64 Setup keeps the name every earlier version looks for.
-;
-; .NET ON ARM. The ARM build draws its windows with Microsoft's .NET Desktop
-; Runtime (version 8 or later), which Windows doesn't come with: where it is
-; missing, the ARM Setup downloads Microsoft's installer for .NET 10 and runs
-; it first, which asks for an administrator once (MedSearch itself needs none).
-; Kept out of the Setup on purpose, to keep the Setup small (his pick, 22 Oct).
-; An in-app update, which runs quietly, never gets here: MedSearch picks the
-; ARM Setup only on a PC that has .NET already (app.py, _windows_setup_arch).
+; Same AppId and folder for x64 and arm64. The x64 Setup's name is the one earlier versions look for.
+; ARM needs .NET Desktop Runtime 8 or later; in-app updates skip that step (_windows_setup_arch).
 #ifndef Arch
   #define Arch "x64"
 #endif
@@ -37,7 +15,7 @@
 #expr FileClose(VersionHandle)
 
 [Setup]
-; Never change the AppId: it is how Windows knows a new Setup updates this app.
+; Never change the AppId: updates are matched by it.
 AppId={{517922D8-2BE5-492D-9FA3-42779BACA2AC}
 AppName=MedSearch
 AppVersion={#AppVersion}
@@ -76,7 +54,7 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
 
 [InstallDelete]
-; The old program files go first: a module the new version no longer has must not linger.
+; A module the new version lacks must not linger.
 Type: filesandordirs; Name: "{app}\_internal"
 
 [Files]
@@ -88,7 +66,7 @@ Name: "{autodesktop}\MedSearch"; Filename: "{app}\MedSearch.exe"; Tasks: desktop
 
 [Run]
 Filename: "{app}\MedSearch.exe"; Description: "{cm:LaunchProgram,MedSearch}"; Flags: nowait postinstall skipifsilent
-; An in-app update runs Setup quietly with /RELAUNCH=1: MedSearch opens again when it is done.
+; In-app updates pass /RELAUNCH=1.
 Filename: "{app}\MedSearch.exe"; Parameters: "--relaunch"; Flags: nowait; Check: Relaunching
 
 [Code]

@@ -1,6 +1,3 @@
-"""Languages: a search narrowed to English and the languages added, English
-first; each database asked in its own way where it can be, and the others
-saying so. Placeholder names only; nothing reaches the network."""
 import json
 import re
 import urllib.parse
@@ -17,7 +14,6 @@ def params(url):
 
 @pytest.fixture
 def asked(monkeypatch):
-    """Every fetch_json / http_get answers `reply[0]`; the URLs asked are kept."""
     urls, reply = [], [({}, 200)]
 
     class Asked(list):
@@ -37,7 +33,7 @@ def asked(monkeypatch):
     return urls
 
 
-# ── The languages ───────────────────────────────────────────────────────────
+# ── The languages
 
 @pytest.mark.parametrize("written, code", [("en", "en"), ("eng", "en"), ("English", "en"),
                                            (" ger ", "de"), ("deu", "de"), ("fre", "fr"), ("fra", "fr"),
@@ -60,7 +56,7 @@ def test_results_are_kept_in_the_languages_asked_for_english_first_unknown_last(
     assert A.by_language(arts, []) is arts
 
 
-# ── Each database asked in its own way ──────────────────────────────────────
+# ── Each database asked in its own way
 
 def test_pubmed_and_the_databases_built_on_it_ask_for_the_languages(asked):
     asked.reply[0] = ({"esearchresult": {"idlist": [], "count": "0"}}, 200)
@@ -77,7 +73,7 @@ def test_pubmed_and_the_databases_built_on_it_ask_for_the_languages(asked):
 def test_europe_pmc_openalex_and_scopus_ask_for_the_languages(asked, monkeypatch):
     asked.reply[0] = ({"hitCount": 0, "resultList": {"result": []}, "results": [], "meta": {"count": 0}}, 200)
     A.search_europepmc("glioma", 10, None, None, languages=["en", "fr"])
-    # Its records mostly carry MEDLINE's "fre", some "fra".
+    # Europe PMC mixes MEDLINE's "fre" with "fra".
     assert params(asked[-1])["query"].endswith(' AND (LANG:"eng" OR LANG:"fre" OR LANG:"fra")')
     A.search_openalex("glioma", 10, None, None, languages=["en", "it"])
     p = params(asked[-1])
@@ -103,7 +99,7 @@ def test_google_books_is_asked_for_one_language_and_checked_for_more(asked):
     assert params(asked[0])["langRestrict"] == "it" and "langRestrict" not in params(asked[1])
 
 
-# ── Each record's languages ─────────────────────────────────────────────────
+# ── Each record's languages
 
 def test_each_source_says_its_records_languages(monkeypatch):
     efetch = """<PubmedArticleSet><PubmedArticle><MedlineCitation><PMID>1</PMID><Article>
@@ -124,7 +120,7 @@ def test_each_source_says_its_records_languages(monkeypatch):
     assert A._crossref_article({"DOI": "10.9/x", "title": ["T"]})["languages"] == []
 
 
-# ── The search ──────────────────────────────────────────────────────────────
+# ── The search
 
 def _fake_sources(monkeypatch, results, calls):
     def make(key):
@@ -201,5 +197,4 @@ def test_clinicaltrials_gov_registers_its_trials_in_english(asked):
         "statusModule": {"startDateStruct": {"date": "2020-01"}}}}]}, 200)
     arts, _ = A.search_clinicaltrials("glioma", 10, None, None)
     assert arts[0]["languages"] == ["en"]
-    # So with English asked for, nothing is left out and there is nothing to explain.
     assert A.by_language(arts, ["en", "it"]) == arts

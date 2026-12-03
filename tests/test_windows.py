@@ -1,11 +1,4 @@
-"""MedSearch on Windows: the parts that decide something, run on any system.
-
-WinForms, WebView2 and GDI+ only exist on Windows, so what is tested here is
-everything around them: the tray's menu and its closing rules, the splash's
-frames, what a sign-in message or page may do, the Run key, and the words the
-page shows. The Windows build runs this file too; the calls into Windows itself
-are seen working in a Windows machine, not here.
-"""
+"""Runs on any system: WinForms, WebView2 and GDI+ are not reached."""
 import json
 import os
 import shutil
@@ -29,7 +22,7 @@ from conftest import BASE
 INSTITUTIONS = [{"label": "UniTN", "url": "https://ezp.biblio.unitn.it", "remember_signin": True}]
 
 
-# ── the menu ─────────────────────────────────────────────────────────────────
+# ── the menu
 def test_the_tray_menu_is_the_mac_menu_without_open_window():
     rows = T.menu_model(["glioma", "x" * 80], "cochrane")
     labels = [r if r is None else r[0] for r in rows]
@@ -37,10 +30,10 @@ def test_the_tray_menu_is_the_mac_menu_without_open_window():
                       None, "Quit MedSearch"]
     recents = rows[2][1]
     assert [r[0] for r in recents] == ["glioma", "x" * 57 + "…"]
-    assert recents[1][1:3] == ("recent", "x" * 80)          # the whole query is run
+    assert recents[1][1:3] == ("recent", "x" * 80)
     sources = rows[3][1]
     assert [r[0] for r in sources] == [label for _, label in appmenu.SOURCES]
-    assert [r[2] for r in sources if r[3]] == ["cochrane"]  # the default is ticked
+    assert [r[2] for r in sources if r[3]] == ["cochrane"]
 
 
 def test_the_tray_menu_shows_no_recents_before_any_search():
@@ -53,9 +46,6 @@ def test_the_tray_menu_shows_six_recent_searches_at_most():
 
 
 def test_the_mac_menu_lists_the_same_items_and_open_window():
-    """Built by statusbar.fill from the same appmenu: the two cannot drift. The
-    Mac's "Open MedSearch window" is left out on Windows (his choice, 30 Sep):
-    the quick search there already brings the window forward."""
     AppKit = pytest.importorskip("AppKit", reason="the menu bar item is macOS only")
     import statusbar as SB
     host = types.SimpleNamespace(recent_searches=lambda: ["glioma"],
@@ -71,7 +61,7 @@ def test_the_mac_menu_lists_the_same_items_and_open_window():
     assert mac[:at - 1] + mac[at + 1:] == windows
 
 
-# ── closing the window, and quitting ─────────────────────────────────────────
+# ── closing the window, and quitting
 class _Page:
     def __init__(self, answer):
         self.answer, self.asked = answer, []
@@ -102,12 +92,12 @@ def _started_threads(monkeypatch):
 def test_the_close_button_hides_the_window_and_is_decided_off_the_gui_thread(monkeypatch):
     started = _started_threads(monkeypatch)
     t = _tray()
-    assert t.closing() is False                 # kept; what instead is decided next
+    assert t.closing() is False
     args = types.SimpleNamespace(CloseReason="UserClosing", Cancel=True)
     t._form_closing(None, args)
     assert args.Cancel is True and t.quitting is False
-    assert t.window.asked == []                 # not asked on the GUI thread
-    monkeypatch.undo()                          # the page is asked on a real thread
+    assert t.window.asked == []
+    monkeypatch.undo()
     started[0]()
     assert t.hidden == 1
 
@@ -120,10 +110,7 @@ def test_closing_with_a_dialog_open_closes_only_the_dialog():
 
 @pytest.mark.parametrize("reason", ["WindowsShutDown", "TaskManagerClosing", "ApplicationExitCall"])
 def test_windows_ending_the_session_is_never_held_up(monkeypatch, reason):
-    """pywebview's handler has already asked `closing`, which kept the window; a
-    close Windows itself asks for must go through all the same, and the page
-    is not asked anything: asked while MedSearch ends, the question reached a
-    .NET already shutting down and the quit crashed (the release build, 30 Sep)."""
+    """A close Windows asks for must go through; a page asked while .NET shuts down crashes."""
     started = _started_threads(monkeypatch)
     t = _tray()
     assert t.closing() is False
@@ -131,7 +118,7 @@ def test_windows_ending_the_session_is_never_held_up(monkeypatch, reason):
     t._form_closing(None, args)
     assert args.Cancel is False and t.quitting is True
     assert started == [] and t.window.asked == []
-    assert t.closing() is True                   # and nothing is kept any more
+    assert t.closing() is True
 
 
 def test_the_menu_items_do_what_they_say():
@@ -148,8 +135,6 @@ def test_the_menu_items_do_what_they_say():
 
 
 def test_the_quick_search_brings_the_window_ready_to_type(monkeypatch):
-    """His choice after the first Windows walk: no box of its own (narrow and
-    dated at 200 %); the window comes forward with the cursor in its search bar."""
     t = _tray(answer=True)
     shown = []
     t.show = lambda: shown.append(1)
@@ -173,7 +158,7 @@ def test_a_search_from_the_tray_runs_in_the_page():
         'runSearchWithSource("he said \\"no\\"", "pubmed", 0)'
 
 
-# ── the splash ───────────────────────────────────────────────────────────────
+# ── the splash
 def test_flatten_follows_lines_and_curves():
     pts = S.flatten([("M", 0, 0), ("L", 10, 0), ("Q", 10, 10, 0, 10)], steps=4)
     assert pts[:2] == [(0, 0), (10, 0)] and pts[-1] == (0, 10) and len(pts) == 6
@@ -193,20 +178,20 @@ def test_the_flattened_paths_are_as_long_as_the_mac_measures_them():
 
 
 def test_the_ease_is_core_animations():
-    ease = S.bezier_ease(0.42, 0, 1, 1)                    # easeIn
+    ease = S.bezier_ease(0.42, 0, 1, 1)
     assert ease(0) == 0 and ease(1) == 1
-    assert ease(0.5) == pytest.approx(0.3153, abs=2e-3)    # CSS ease-in at the midpoint
+    assert ease(0.5) == pytest.approx(0.3153, abs=2e-3)
     linear = S.bezier_ease(0.25, 0.25, 0.75, 0.75)
     assert linear(0.3) == pytest.approx(0.3, abs=1e-6)
 
 
 def test_the_pen_draws_in_the_mac_order_on_the_mac_clock():
-    assert SW.pen_frame(0.0) == []                          # the pen has not set out
+    assert SW.pen_frame(0.0) == []
     done = S.BLOOM_START + S.BLOOM_TIME
     assert len(SW.pen_frame(done)) == len(SW.STROKES)
     assert all(shown == 1.0 for *_, shown in SW.pen_frame(done))
     first = SW.pen_frame(0.6)
-    assert first and all(rgb == S.SAGE for _, rgb, _, _ in first)   # the book comes first
+    assert first and all(rgb == S.SAGE for _, rgb, _, _ in first)
 
 
 def test_reduced_motion_shows_the_drawing_whole_at_once():
@@ -222,7 +207,6 @@ def test_the_window_opens_out_as_on_the_mac():
 
 
 class _Form:
-    """The main window's WinForms form, as far as the hand-over touches it."""
     def __init__(self):
         self.Opacity, self.Visible, self.activated = 0.0, False, 0
     def Show(self): self.Visible = True
@@ -231,7 +215,6 @@ class _Form:
 
 @pytest.fixture
 def handing_over(monkeypatch):
-    """The Windows splash's hand-over with its threads inline and no waiting."""
     monkeypatch.setattr(SW, "_on_gui_wait", lambda main, fn, timeout=2.0: fn())
     monkeypatch.setattr(SW.time, "sleep", lambda s: None)
     sp = SW.Splash()
@@ -246,8 +229,8 @@ def test_the_windows_splash_opens_out_then_shows_the_window(handing_over, monkey
     monkeypatch.setattr(SW, "_frame_of", lambda form: ((10, 20, 1280, 860), 31))
     sp.ready.set()
     sp.hand_over(main)
-    assert sp._opening[1:] == ((10, 20, 1280, 860), 31)       # the disc grows into this frame
-    assert sp._fade is not None                                 # and the splash fades off
+    assert sp._opening[1:] == ((10, 20, 1280, 860), 31)
+    assert sp._fade is not None
     assert main.native.Visible and main.native.Opacity == 1.0 and main.native.activated
 
 
@@ -275,7 +258,7 @@ def test_a_page_that_never_says_ready_does_not_keep_the_window_shut(handing_over
     assert main.native.Visible
 
 
-# ── library sign-ins ─────────────────────────────────────────────────────────
+# ── library sign-ins
 def test_a_sign_in_page_is_only_touched_on_https_inside_the_library():
     assert signins.page_domain("https://idp.unitn.it/login", INSTITUTIONS) == "unitn.it"
     assert signins.page_domain("http://idp.unitn.it/login", INSTITUTIONS) is None
@@ -288,7 +271,7 @@ def test_a_sign_in_message_is_kept_only_from_the_library():
         ("unitn.it", "UniTN", "rn", "pw")
     assert signins.windows_message(sent, "https://elsewhere.org/", INSTITUTIONS) is False
     assert signins.windows_message(sent, "http://idp.unitn.it/x", INSTITUTIONS) is False
-    # pywebview's own messages are not sign-ins: they go on to pywebview.
+    # pywebview's own messages go on to pywebview.
     assert signins.windows_message('["api", "{}", 1]', "https://idp.unitn.it/", INSTITUTIONS) is None
     assert signins.windows_message("not json", "https://idp.unitn.it/", INSTITUTIONS) is None
 
@@ -346,14 +329,14 @@ def test_the_sent_form_reaches_medsearch_on_either_system(window, via):
     assert json.loads(out.stdout) == [[via, {"medsearchSignIn": {"u": "rn", "p": "secret"}}]]
 
 
-# ── downloads ────────────────────────────────────────────────────────────────
+# ── downloads
 def test_a_failed_download_says_why_in_words():
     assert AW.interrupted_because("NetworkFailed") == "Network failed."
     assert AW.interrupted_because("FileNoSpace") == "File no space."
     assert AW.interrupted_because("") == "It stopped for no given reason."
 
 
-# ── Ctrl+W ───────────────────────────────────────────────────────────────────
+# ── Ctrl+W
 def test_ctrl_w_alone_closes_a_window_once():
     assert AW.is_ctrl_w(0x57, keydown=True, repeat=False, ctrl=True, shift=False, alt=False)
     assert not AW.is_ctrl_w(0x57, keydown=True, repeat=True, ctrl=True, shift=False, alt=False)
@@ -366,8 +349,8 @@ def test_ctrl_w_alone_closes_a_window_once():
 
 def test_ctrl_w_is_wired_into_every_window_medsearch_builds_on_windows():
     src = Path(AW.__file__).read_text(encoding="utf-8")
-    assert "ctrl_w_closes(self.webview, self.form)" in src      # pywebview's windows, the main one too
-    assert "ctrl_w_closes(web, form)" in src                    # a page's new tab
+    assert "ctrl_w_closes(self.webview, self.form)" in src
+    assert "ctrl_w_closes(web, form)" in src
 
 
 def test_ctrl_w_without_edge_leaves_the_window_as_it_was(capsys):
@@ -375,16 +358,16 @@ def test_ctrl_w_without_edge_leaves_the_window_as_it_was(capsys):
     assert "Ctrl+W won't close this window" in capsys.readouterr().out
 
 
-# ── the app on Windows ───────────────────────────────────────────────────────
+# ── the app on Windows
 def _on_windows(monkeypatch, **extra):
-    """app.py's own `sys` as Windows'; the real one is left alone."""
+    """app.py's own `sys`; the real one is left alone."""
     fake = types.SimpleNamespace(**{"platform": "win32", "executable": sys.executable, **extra})
     monkeypatch.setattr(A, "sys", fake)
     return fake
 
 
 class FakeWinreg:
-    """winreg over dicts of HKCU\\<key> (keys) and HKLM\\<key> (machine) -> {value: data}."""
+    """winreg over HKCU (keys) and HKLM (machine): {key: {value: data}}."""
     HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, REG_SZ = "HKCU", "HKLM", 1
 
     def __init__(self):
@@ -437,7 +420,7 @@ def test_open_at_login_on_windows_is_the_run_key(monkeypatch, registry):
     assert A._open_at_login_enabled() is True
     A._set_open_at_login(False)
     assert "MedSearch" not in registry.keys[A._RUN_KEY]
-    A._set_open_at_login(False)                     # already off: still fine
+    A._set_open_at_login(False)
 
 
 def test_a_path_with_spaces_is_quoted_in_the_run_key(monkeypatch, registry):
@@ -456,7 +439,6 @@ def test_settings_reports_the_windows_login_state(client, auth, monkeypatch, reg
 
 
 def _installed_exe(registry, tmp_path, machine=False):
-    """MedSearch.exe installed by Setup in tmp_path, as Setup records it."""
     exe = tmp_path / "MedSearch.exe"
     exe.write_text("")
     (registry.machine if machine else registry.keys)[A._UNINSTALL_KEY] = {"InstallLocation": str(tmp_path) + os.sep}
@@ -465,7 +447,7 @@ def _installed_exe(registry, tmp_path, machine=False):
 
 def test_open_at_login_from_source_on_windows_starts_the_installed_exe(monkeypatch, registry, tmp_path):
     _on_windows(monkeypatch, executable=r"C:\Python\pythonw.exe")
-    A._set_open_at_login(True)                      # nothing installed: this copy
+    A._set_open_at_login(True)
     assert "app.py" in registry.keys[A._RUN_KEY]["MedSearch"]
     exe = _installed_exe(registry, tmp_path)
     A._set_open_at_login(True)
@@ -476,18 +458,18 @@ def test_an_exe_installed_for_every_user_is_found_too(monkeypatch, registry, tmp
     _on_windows(monkeypatch)
     exe = _installed_exe(registry, tmp_path, machine=True)
     assert A._installed_windows_exe() == exe
-    (tmp_path / "MedSearch.exe").unlink()           # Setup's record, but the exe is gone
+    (tmp_path / "MedSearch.exe").unlink()
     assert A._installed_windows_exe() is None
 
 
 def test_a_run_key_left_by_a_source_run_is_pointed_at_the_installed_exe(monkeypatch, registry, tmp_path):
     _on_windows(monkeypatch, executable=r"C:\Python\pythonw.exe")
-    A._set_open_at_login(True)                      # as a source run wrote it
+    A._set_open_at_login(True)
     A._repair_login_item()
-    assert "app.py" in registry.keys[A._RUN_KEY]["MedSearch"]       # nothing installed: stays
+    assert "app.py" in registry.keys[A._RUN_KEY]["MedSearch"]
     registry.keys[A._RUN_KEY]["MedSearch"] = r"C:\Elsewhere\pythonw.exe C:\Elsewhere\app.py --background"
     A._repair_login_item()
-    assert registry.keys[A._RUN_KEY]["MedSearch"].startswith(r"C:\Elsewhere")   # nor another copy's
+    assert registry.keys[A._RUN_KEY]["MedSearch"].startswith(r"C:\Elsewhere")
     exe = _installed_exe(registry, tmp_path)
     A._repair_login_item()
     assert registry.keys[A._RUN_KEY]["MedSearch"] == subprocess.list2cmdline([exe, "--background"])
@@ -497,10 +479,10 @@ def test_the_windows_repair_changes_nothing_else(monkeypatch, registry, tmp_path
     _on_windows(monkeypatch)
     exe = _installed_exe(registry, tmp_path)
     A._repair_login_item()
-    assert A._RUN_KEY not in registry.keys           # Open at login off: stays off
+    assert A._RUN_KEY not in registry.keys
     registry.keys[A._RUN_KEY] = {"MedSearch": f'"{exe.upper()}" --background'}
     A._repair_login_item()
-    assert registry.keys[A._RUN_KEY]["MedSearch"] == f'"{exe.upper()}" --background'   # already it
+    assert registry.keys[A._RUN_KEY]["MedSearch"] == f'"{exe.upper()}" --background'
 
 
 def test_run_from_source_on_windows_it_starts_without_a_console_window(monkeypatch, tmp_path):
@@ -509,7 +491,7 @@ def test_run_from_source_on_windows_it_starts_without_a_console_window(monkeypat
     monkeypatch.setattr(A.sys, "executable", str(tmp_path / "python.exe"))
     monkeypatch.setattr(A.os, "name", "nt")
     assert A._self_command("--background")[0] == str(tmp_path / "pythonw.exe")
-    (tmp_path / "pythonw.exe").unlink()             # a Python without one: the plain one
+    (tmp_path / "pythonw.exe").unlink()
     assert A._self_command("--background")[0] == str(tmp_path / "python.exe")
 
 
@@ -523,10 +505,7 @@ def test_a_second_launch_brings_the_window_back_through_the_tray(client, auth, m
 
 
 def test_a_console_without_emoji_never_stops_medsearch(tmp_path):
-    """The first Windows build ended at its start message: its console's code
-    page (cp1252) has no 🔬, and print() raised before the server was up. A
-    Python of its own, with such a console and a scratch home, imports MedSearch
-    and prints the same way."""
+    """A cp1252 console has no 🔬: print() must not stop the start."""
     env = dict(os.environ, PYTHONIOENCODING="cp1252", HOME=str(tmp_path),
                USERPROFILE=str(tmp_path), MEDSEARCH_KEYCHAIN="0")
     code = ("import app; "
@@ -538,9 +517,7 @@ def test_a_console_without_emoji_never_stops_medsearch(tmp_path):
 
 
 def test_a_windowed_app_with_no_console_gets_one_that_takes_anything(tmp_path):
-    """The second Windows build: a windowed app has no stdout at all, pywebview
-    then opens a null file in cp1252 in its place, and the same print ended it.
-    MedSearch fills the gap first, with one that takes any character."""
+    """A windowed app has no stdout, and pywebview puts a cp1252 null file there."""
     env = dict(os.environ, HOME=str(tmp_path), USERPROFILE=str(tmp_path), MEDSEARCH_KEYCHAIN="0")
     code = ("import sys; sys.stdout = None; sys.stderr = None; import app; "
             "assert sys.stdout is not None and sys.stderr is not None; "
@@ -550,7 +527,6 @@ def test_a_windowed_app_with_no_console_gets_one_that_takes_anything(tmp_path):
                        env=env, capture_output=True, timeout=60)
     assert r.returncode == 0, r.stderr.decode("utf-8", "replace")[-800:]
     assert r.stdout.endswith(b"survived")
-    # ...and what it printed can be read afterwards.
     assert "🔬  MedSearch → ok" in (tmp_path / ".medsearch" / "medsearch.log").read_text(encoding="utf-8")
 
 
@@ -558,7 +534,7 @@ def _log_into(monkeypatch, tmp_path, frozen):
     import io
     import logging
     server_log = logging.getLogger("werkzeug")
-    monkeypatch.setattr(server_log, "level", server_log.level)      # put back afterwards
+    monkeypatch.setattr(server_log, "level", server_log.level)
     monkeypatch.setattr(A.Path, "home", lambda: tmp_path)
     monkeypatch.setattr(A.sys, "frozen", frozen, raising=False)
     monkeypatch.setattr(A.sys, "stdout", io.StringIO())
@@ -568,8 +544,6 @@ def _log_into(monkeypatch, tmp_path, frozen):
 
 
 def test_the_installed_app_writes_its_messages_to_a_log(monkeypatch, tmp_path):
-    """It has a console of sorts on the Mac (/dev/null) and none on Windows:
-    either way, what it prints is kept where it can be read."""
     import logging
     log = _log_into(monkeypatch, tmp_path, frozen=True)
     print("  (tray icon failed: an example)")
@@ -601,7 +575,7 @@ def test_the_log_is_added_to_and_set_aside_when_too_big(monkeypatch, tmp_path):
 
 
 def test_a_first_window_fits_a_small_screen():
-    """The build machine's 1024 x 768 screen: 1280 wide put the close button off it."""
+    """1280 wide puts the close button off a 1024 x 768 screen."""
     size, minimum = A._screen_fit((1280, 860), (940, 640), (1024, 728))
     assert size == (1000, 704) and minimum == (940, 640)
 
@@ -621,11 +595,10 @@ def test_where_the_screen_is_unknown_the_system_places_the_window(monkeypatch):
 
 
 def test_on_windows_the_window_is_fitted_and_centred_in_the_work_area(monkeypatch):
-    """pywebview's own centring comes too late for Windows, which then put the
-    window where it puts new ones: at 88 and at 137 px, past the right edge."""
+    """pywebview's own centring comes too late for Windows."""
     monkeypatch.setattr(A, "_work_area", lambda: (0, 0, 1024, 728))
     assert A._window_size((1280, 860), (940, 640)) == ((1000, 704), (940, 640), (12, 12))
-    monkeypatch.setattr(A, "_work_area", lambda: (0, 48, 1920, 1032))     # taskbar at the top
+    monkeypatch.setattr(A, "_work_area", lambda: (0, 48, 1920, 1032))
     assert A._window_size((1280, 860), (940, 640)) == ((1280, 860), (940, 640), (320, 134))
 
 
@@ -654,8 +627,8 @@ def test_the_installer_ships_what_windows_needs():
     for needed in ('"tray"', '"splash_win"', "icon.ico"):
         assert needed in spec
     iss = (root / "packaging" / "MedSearch.iss").read_text(encoding="utf-8")
-    assert "PrivilegesRequired=lowest" in iss                # no administrator
-    assert 'Tasks: desktopicon' in iss and "Flags: unchecked" not in iss   # ticked (his choice)
+    assert "PrivilegesRequired=lowest" in iss
+    assert 'Tasks: desktopicon' in iss and "Flags: unchecked" not in iss
     assert "RegDeleteValue(HKCU, RunKey, 'MedSearch')" in iss and A._RUN_VALUE == "MedSearch"
     Image = pytest.importorskip("PIL.Image")
     sizes = Image.open(root / "icon.ico").info["sizes"]
@@ -663,10 +636,7 @@ def test_the_installer_ships_what_windows_needs():
 
 
 def test_windows_sign_ins_load_the_bridge_to_net_first(monkeypatch):
-    """The first Windows walk: 'library sign-ins unavailable: No module named
-    System'. .NET's names exist only once pywebview's Edge module has loaded the
-    bridge (clr); asking for them first failed. A stand-in for that module makes
-    System appear only when it is imported, as the real one does."""
+    """`System` exists only once pywebview's Edge module has loaded clr."""
     import importlib.abc
     import importlib.util
 
@@ -704,10 +674,8 @@ def test_windows_sign_ins_load_the_bridge_to_net_first(monkeypatch):
         sys.modules.update(saved)
 
 
-# ── the searches' certificates on Windows ────────────────────────────────────
+# ── the searches' certificates on Windows
 def _test_root(tmp_path):
-    """A throwaway root certificate that no system list holds, standing in for
-    the roots a fresh Windows is missing."""
     openssl = shutil.which("openssl")
     if not openssl:
         pytest.skip("openssl is not installed")
@@ -725,9 +693,7 @@ def _roots(context):
 
 
 def test_windows_adds_the_public_roots_to_its_own(monkeypatch, tmp_path):
-    """The first Windows walk: every source failed, because a fresh Windows had
-    not stored their roots (GoDaddy R1 for PubMed, Certainly R1 for arXiv,
-    GlobalSign for Cochrane) and Python never asks Windows Update for them."""
+    """A fresh Windows lacks some roots, and Python never asks Windows Update for them."""
     import ssl
     pem = _test_root(tmp_path)
     assert "MedSearch test root" not in _roots(ssl.create_default_context())
@@ -739,8 +705,8 @@ def test_windows_adds_the_public_roots_to_its_own(monkeypatch, tmp_path):
     [opener] = installed
     [https] = [h for h in opener.handlers if isinstance(h, A.urllib.request.HTTPSHandler)]
     roots = _roots(https._context)
-    assert "MedSearch test root" in roots                     # certifi's are added
-    assert roots - {"MedSearch test root"}                    # and the system's kept
+    assert "MedSearch test root" in roots
+    assert roots - {"MedSearch test root"}
     assert https._context.verify_mode == ssl.CERT_REQUIRED
 
 
@@ -756,7 +722,7 @@ def test_without_certifi_windows_still_starts(monkeypatch):
     installed = []
     monkeypatch.setattr(A.urllib.request, "install_opener", installed.append)
     monkeypatch.setattr(A, "sys", types.SimpleNamespace(platform="win32"))
-    monkeypatch.setitem(sys.modules, "certifi", None)          # import fails
+    monkeypatch.setitem(sys.modules, "certifi", None)
     A._add_the_public_roots_on_windows()
     assert installed == []
 

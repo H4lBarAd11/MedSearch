@@ -1,16 +1,10 @@
-"""
-The AI can talk to Anthropic directly, or through OpenRouter. Both are asked
-the same questions and must answer in the same way; these tests check that the
-request goes to the right service, in the shape that service expects, and that
-its reply is read back correctly.
-"""
 import json
 import re
 
 import app as A
 
 
-# ── the provider in use ──────────────────────────────────────────────────────
+# ── the provider in use
 
 def test_the_provider_is_anthropic_until_another_is_picked():
     assert A.ai_provider() == "anthropic"
@@ -32,7 +26,7 @@ def test_the_ai_is_on_when_the_provider_in_use_has_a_key():
     A.CONFIG.update(anthropic_api_key="sk-ant", openrouter_api_key="")
     assert A.ai_active() is True
     A.CONFIG["ai_provider"] = "openrouter"
-    assert A.ai_active() is False        # the other key does not stand in for it
+    assert A.ai_active() is False
 
 
 def test_the_model_follows_the_provider():
@@ -51,7 +45,7 @@ def test_the_openrouter_models_can_be_chosen():
     assert A._ai_model("fast") == "google/gemini-3.5-flash"
 
 
-# ── where the call goes ──────────────────────────────────────────────────────
+# ── where the call goes
 
 class _FakeResponse:
     def __init__(self, body):
@@ -65,7 +59,6 @@ class _FakeResponse:
 
 
 def _capture(monkeypatch):
-    """Keep the request that leaves MedSearch, and answer it with a fake."""
     seen = {}
 
     def fake_urlopen(req, timeout=None):
@@ -112,8 +105,6 @@ def test_the_openrouter_request_is_in_the_shape_it_expects(monkeypatch):
                            "cache_control": {"type": "ephemeral"}}],
                "messages": [{"role": "user", "content": "hello"}]})
     body = json.loads(seen["request"].data.decode())
-    # The system prompt becomes a message of its own, and the Anthropic-only
-    # fields are gone.
     assert body["messages"] == [{"role": "system", "content": "SYS\n\nCTX"},
                                 {"role": "user", "content": "hello"}]
     assert "thinking" not in body
@@ -131,7 +122,7 @@ def test_the_anthropic_request_is_untouched(monkeypatch):
     assert body["messages"] == [{"role": "user", "content": "hello"}]
 
 
-# ── reading the reply ────────────────────────────────────────────────────────
+# ── reading the reply
 
 def test_the_anthropic_reply_is_read(monkeypatch):
     A.CONFIG.update(ai_provider="anthropic", anthropic_api_key="sk-ant-1")
@@ -180,7 +171,6 @@ def test_the_cost_openrouter_reports_is_the_cost(monkeypatch, tmp_path):
     A.ai_text({"model": "some/model", "max_tokens": 10, "messages": []},
               feature="syntheses")
     used = A.load_usage()
-    # The figure the provider gave is the one kept, not a price worked out here.
     assert round(used["cost"], 6) == 0.0042
     assert used["unpriced_calls"] == 0
     assert used["input_tokens"] == 1000
@@ -198,7 +188,7 @@ def test_without_a_cost_the_call_is_priced_from_the_model(monkeypatch, tmp_path)
     assert round(A.load_usage()["cost"], 2) == 3.00
 
 
-# ── the stream ───────────────────────────────────────────────────────────────
+# ── the stream
 
 class _FakeStream:
     def __init__(self, lines):
@@ -265,7 +255,7 @@ def test_no_key_is_an_error_under_either_provider():
         assert A.PROVIDERS[provider]["label"] in evs[0]["text"]
 
 
-# ── the settings ─────────────────────────────────────────────────────────────
+# ── the settings
 
 def test_the_provider_and_the_models_are_saved(client, auth, tmp_path, monkeypatch):
     monkeypatch.setattr(A, "CONFIG_FILE", tmp_path / "config.json")
@@ -301,8 +291,7 @@ def test_the_key_of_the_provider_in_use_is_what_the_page_reports(client, auth):
 
 
 def test_the_openrouter_models_are_named_as_openrouter_names_them():
-    # OpenRouter writes the version with a dot (anthropic/claude-haiku-4.5);
-    # the hyphen form Anthropic itself uses is no model there.
+    # OpenRouter writes the version with a dot (claude-haiku-4.5), Anthropic with a hyphen.
     for model in (A.OPENROUTER_MODEL_MAIN, A.OPENROUTER_MODEL_FAST,
                   A.DEFAULTS["openrouter_model_main"], A.DEFAULTS["openrouter_model_fast"]):
         assert re.fullmatch(r"anthropic/claude-[a-z]+-\d+(\.\d+)?", model), model

@@ -1,4 +1,3 @@
-"""Pure logic: dedup, versions, PubMed query building, exports, parsers."""
 import re
 import sys
 from pathlib import Path
@@ -9,7 +8,7 @@ import app as A
 from conftest import article
 
 
-# ── Deduplication ───────────────────────────────────────────────────────────
+# ── Deduplication
 
 def _seen(*records):
     seen = set()
@@ -35,7 +34,7 @@ def test_an_empty_title_never_matches_another_empty_title():
 
 
 def test_papers_without_a_title_are_not_all_one_paper():
-    """_article calls a paper with no title "No title": that is not a title."""
+    """_article calls a paper with no title "No title"."""
     seen = _seen(article(title="No title", doi="10.1/a"))
     assert not A.is_duplicate(seen, article(title="No title", doi="10.1/b"))
 
@@ -52,8 +51,6 @@ def test_one_pmid_is_one_paper_whatever_the_dois_and_titles():
     assert A.is_duplicate(seen, {"pmid": "29260225", "doi": "10.5167/uzh-1", "title": "Two"})
 
 
-# SEEN 2 OCT 2026: PubMed's record of a JAMA trial, and OpenAlex's second record
-# of it, a university repository's copy (placeholder authors).
 JOURNAL = {"doi": "10.1001/jama.2017.0001", "pmid": "29260225", "year": "2017",
            "author_list": ["Doe, Jane", "Example, Ada"],
            "title": "Effect of Tumor-Treating Fields Plus Maintenance Temozolomide vs Maintenance "
@@ -72,10 +69,10 @@ def test_a_repository_copy_under_its_own_doi_is_the_same_paper():
 
 
 @pytest.mark.parametrize("change", [
-    {"year": "2018"},                                     # another year
-    {"author_list": ["Smith, Jane"]},                     # another first author
-    {"author_list": []},                                  # no author to compare
-    {"year": "n.d."},                                     # no year to compare
+    {"year": "2018"},
+    {"author_list": ["Smith, Jane"]},
+    {"author_list": []},
+    {"year": "n.d."},
 ])
 def test_a_shared_main_title_alone_is_not_the_same_paper(change):
     assert not A.is_duplicate(_seen(JOURNAL), dict(REPOSITORY, **change))
@@ -94,7 +91,7 @@ def test_two_records_without_a_year_are_not_matched_by_their_main_title():
 
 
 @pytest.mark.parametrize("first, second", [
-    ("Glioblastoma", "Glioblastoma: a review of radiotherapy"),   # an editorial, and a review
+    ("Glioblastoma", "Glioblastoma: a review of radiotherapy"),
     ("Glioblastoma: imaging after surgery", "Glioblastoma: a review of radiotherapy"),
     ("Correction to: Awake mapping of language areas in adults",
      "Correction to: Awake mapping of motor areas in adults"),
@@ -106,9 +103,6 @@ def test_a_short_main_title_never_makes_two_papers_one(first, second):
 
 def test_a_third_copy_matching_only_a_skipped_duplicate_is_caught_too(client, auth, monkeypatch):
     from conftest import BASE, sse_events
-    # Cochrane, Guidelines and PubMed are always released in that order, so
-    # the journal record comes first, its repository copy second, and a third
-    # record sharing only the copy's DOI last.
     third = article(title="Awake mapping: repository copy", doi=REPOSITORY["doi"])
     results = {"cochrane": [article(**JOURNAL)], "guidelines": [article(**REPOSITORY)],
                "pubmed": [third]}
@@ -129,7 +123,7 @@ def test_the_merged_list_makes_the_repository_copy_one_paper_found_in_both():
     assert merged[0]["doi"] == JOURNAL["doi"] and merged[0]["found_in"] == ["PubMed", "OpenAlex"]
 
 
-# ── Versions ────────────────────────────────────────────────────────────────
+# ── Versions
 
 def test_a_release_sorts_above_every_beta():
     assert A._version_tuple("1.0") > A._version_tuple("Beta 99")
@@ -137,7 +131,7 @@ def test_a_release_sorts_above_every_beta():
     assert A._version_tuple("Beta 7") > A._version_tuple("Beta 6")
 
 
-# ── HTTPS certificates ──────────────────────────────────────────────────────
+# ── HTTPS certificates
 
 def _opener_installed_by_the_fallback(monkeypatch):
     installed = []
@@ -164,7 +158,7 @@ def test_a_python_with_certificates_is_left_alone(monkeypatch):
     assert _opener_installed_by_the_fallback(monkeypatch) == []
 
 
-# ── PubMed query building ───────────────────────────────────────────────────
+# ── PubMed query building
 
 def test_strict_tags_every_word_title_abstract_and_ands_them():
     assert A.build_pubmed_term("glioma awake") == "glioma[tiab] AND awake[tiab]"
@@ -179,7 +173,7 @@ def test_a_power_query_is_never_rewritten():
         assert A.build_pubmed_term(q) == q
 
 
-# ── Publication types ───────────────────────────────────────────────────────
+# ── Publication types
 
 def test_badges_keep_only_informative_types_strongest_first():
     raw = ["Journal Article", "Review", "Meta-Analysis", "Research Support, N.I.H."]
@@ -190,7 +184,7 @@ def test_guideline_types_collapse_to_one_badge():
     assert A._pub_type_badges(["Guideline", "Practice Guideline"]) == ["Guideline"]
 
 
-# ── Exports ─────────────────────────────────────────────────────────────────
+# ── Exports
 
 def _export(tmp_path, monkeypatch, articles, fmt):
     monkeypatch.setattr(A.Path, "home", staticmethod(lambda: tmp_path))
@@ -240,7 +234,7 @@ def test_a_retracted_paper_is_marked_in_every_format(tmp_path, monkeypatch):
         assert "RETRACTED" in Path(p).read_text(encoding="utf-8")
 
 
-# ── Parsers for outside services ────────────────────────────────────────────
+# ── Parsers for outside services
 
 def test_opencitations_v2_ids_yield_the_doi():
     assert A._doi_from_ids("omid:br/0615 doi:10.1093/nar/gkq1041 pmid:21062814") == "10.1093/nar/gkq1041"
@@ -336,12 +330,11 @@ def test_enrichment_is_cached_per_doi(monkeypatch):
     assert calls == ["10.1/cached"]
 
 
-# ── Open access: what counts as a free copy ────────────────────────────────
-# The payloads are Unpaywall's and OpenAlex's own answers of 26 Sep, trimmed.
-# Both list Elsevier's graphical abstract as the article's PDF.
+# ── Open access: what counts as a free copy
+# Trimmed real answers: both services list Elsevier's graphical abstract as the PDF.
 
-GARYFALLIDIS = "10.1016/j.neuroimage.2017.07.015"      # paywalled (bronze)
-CLASSIFYBER = "10.1016/j.neuroimage.2020.117402"       # CC BY (gold)
+GARYFALLIDIS = "10.1016/j.neuroimage.2017.07.015"  # paywalled (bronze)
+CLASSIFYBER = "10.1016/j.neuroimage.2020.117402"  # CC BY (gold)
 ABSTRACT_JPG = "https://ars.els-cdn.com/content/image/1-s2.0-S1053811917305839-fx1_lrg.jpg"
 
 UNPAYWALL = {
@@ -399,7 +392,7 @@ def test_a_picture_is_never_the_free_copy():
 
 
 def test_an_article_called_open_only_for_its_graphical_abstract_is_not_open(monkeypatch):
-    for email in ("you@example.com", ""):            # Unpaywall, then OpenAlex alone
+    for email in ("you@example.com", ""):
         _indexes(monkeypatch, email)
         assert A.check_oa(GARYFALLIDIS) is None, email
 
@@ -444,7 +437,7 @@ def test_an_answer_cached_under_the_old_rules_is_looked_up_again(monkeypatch):
     monkeypatch.setattr(A, "check_oa", lambda doi, book=False: calls.append(doi) or None)
     monkeypatch.setattr(A, "pmcids_for_dois", lambda dois: {})
     monkeypatch.setattr(A, "retraction_status", lambda doi: None)
-    A._DOI_CACHE[GARYFALLIDIS] = {"t": A.time.time(), "kind": "open",     # as 1.25 left it
+    A._DOI_CACHE[GARYFALLIDIS] = {"t": A.time.time(), "kind": "open",
                                   "link": ABSTRACT_JPG, "retraction": None}
     a = A._article(doi=GARYFALLIDIS, source="Scopus")
     A.enrich_access([a])
@@ -452,7 +445,7 @@ def test_an_answer_cached_under_the_old_rules_is_looked_up_again(monkeypatch):
     assert a["access_kind"] == "doi"
 
 
-# ── Scopus: why a request was refused ───────────────────────────────────────
+# ── Scopus: why a request was refused
 
 def test_scopus_says_the_key_is_wrong_when_elsevier_says_so(monkeypatch):
     import pytest
@@ -487,7 +480,7 @@ def test_an_error_body_is_only_returned_when_asked_for(monkeypatch):
     assert A.fetch_json("https://api.example/x", error_body=True) == ({"why": "x"}, 401)
 
 
-# ── Where exports go (20 Oct) ───────────────────────────────────────────────
+# ── Where exports go
 
 def _installed_mac(monkeypatch, tmp_path):
     app = tmp_path / "Applications" / "MedSearch.app"
@@ -515,8 +508,6 @@ def test_the_old_exports_move_into_the_app_once(monkeypatch, tmp_path):
     assert not old.exists()
 
 
-# chmod can't take writing away from a folder on Windows, and an app bundle
-# is a Mac's own: the Windows run failed here (release 2.4, 21 Oct).
 @pytest.mark.skipif(sys.platform == "win32", reason="chmod cannot make a folder read-only on Windows")
 def test_an_app_that_cannot_be_written_to_falls_back_to_the_home_folder(monkeypatch, tmp_path):
     app = _installed_mac(monkeypatch, tmp_path)

@@ -1,8 +1,3 @@
-"""
-The local model (issue #4): a model server of the user's own. These tests run
-against a small real server on this machine that answers as Ollama does, or as
-the servers that speak OpenAI's language do.
-"""
 import json
 import threading
 import time
@@ -15,8 +10,7 @@ import app as A
 
 
 class Server:
-    """Answers are set per path: (status, body) with body a dict, or a list of
-    lines for a stream. What was asked is kept."""
+    """Answers per path: (status, body), body a dict, or a list of lines for a stream."""
     def __init__(self):
         self.answers, self.asked, self.wait = {}, [], 0
         outer = self
@@ -88,7 +82,7 @@ def events(payload):
     return [json.loads(c[6:]) for c in A.ai_stream(payload) if c.startswith("data:")]
 
 
-# ── being set up ─────────────────────────────────────────────────────────────
+# ── being set up
 
 def test_a_local_model_needs_no_key_but_a_model():
     A.CONFIG.update(ai_provider="local", local_ai_model="")
@@ -109,7 +103,7 @@ def test_a_spending_limit_of_nothing_does_not_stop_a_free_model(ollama):
     used = A.load_usage()
     assert used["cost"] == 0 and used["unpriced_calls"] == 0 and used["input_tokens"] == 12
     A.CONFIG.update(ai_provider="anthropic", anthropic_api_key="k")
-    assert A.ai_over_cap() is True          # it still stops the paid ones
+    assert A.ai_over_cap() is True
 
 
 @pytest.mark.parametrize("given,kept", [
@@ -140,7 +134,7 @@ def test_the_page_opens_with_a_local_model(client, server):
     assert "through your local model" in page
 
 
-# ── the models ───────────────────────────────────────────────────────────────
+# ── the models
 
 def test_ollamas_models_are_listed_and_online_ones_marked(client, auth, ollama):
     ollama.answers["/api/tags"] = (200, {"models": [
@@ -166,7 +160,7 @@ def test_the_list_is_not_for_other_pages(client):
     assert client.post("/ai/local/models", json={}).status_code == 403
 
 
-# ── what is asked ────────────────────────────────────────────────────────────
+# ── what is asked
 
 def test_ollama_is_told_to_refuse_rather_than_cut(ollama):
     A.ai_text(ask(system=[{"type": "text", "text": "SYS"}]))
@@ -200,7 +194,7 @@ def test_a_thinking_model_gets_room_beyond_its_answer(ollama):
 
 
 def test_a_model_that_always_thinks_is_left_to(ollama):
-    # qwen3:4b: told not to think, it puts its thinking in the answer.
+    # Some models (qwen3:4b), told not to think, put their thinking in the answer.
     ollama.answers["/api/show"] = (200, {"capabilities": ["thinking"],
                                          "thinking": {"values": [True], "default": True}})
     ollama.answers["/api/chat"] = (200, {"message": {"thinking": "hm", "content": "Hello"}})
@@ -224,7 +218,7 @@ def test_lm_studio_is_not_sent_more_than_it_loaded(openai):
         A.ai_text(ask("word " * 3000))
 
 
-# ── reading the reply ────────────────────────────────────────────────────────
+# ── reading the reply
 
 def test_the_openai_reply_is_read_without_its_thinking(openai):
     assert A.ai_text(ask()) == "Hello"

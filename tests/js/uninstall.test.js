@@ -1,5 +1,4 @@
-// Settings ▸ Uninstall MedSearch: asks first, in the danger colour, then asks
-// MedSearch to go; a refusal is a popup saying why.
+// Settings ▸ Uninstall MedSearch.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { load } from "./load.mjs";

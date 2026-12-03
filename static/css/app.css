@@ -1,16 +1,7 @@
-/* MedSearch — styles (moved out of templates/index.html). */
-
-/* ── Reset & Base ───────────────────────────────────────────────────── */
+/* ── Reset & Base ── */
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 
-/* ── House style ──────────────────────────────────────────────────────
-   His apps' shared house style: DM Sans (self-hosted in
-   static/fonts), an ivory ground rather than flat white, ink rather than
-   black, hairline rules. Values are the house style's, unchanged.
-
-   Colours that CARRY MEANING here (the primary action, AI, Sci-Hub, a
-   retraction) were his decision, not a port: answered as Q1-Q4, noted on
-   each token below. */
+/* ── House style ── */
 @font-face { font-family: 'DM Sans'; font-weight: 400; font-display: swap;
   src: url('/static/fonts/dm-sans-400.woff2') format('woff2'); }
 @font-face { font-family: 'DM Sans'; font-weight: 500; font-display: swap;
@@ -22,48 +13,41 @@
   src: url('/static/fonts/dm-sans-800.woff2') format('woff2'); }
 
 :root {
-  /* THIS APPLICATION IS LIGHT and says so, so a Dark Mode Mac doesn't paint
-     its own dark form controls and scrollbars onto the ivory. */
+  /* Fixed, so a Dark Mode Mac doesn't paint dark form controls and scrollbars here. */
   color-scheme: light;
 
-  /* ground, surfaces, rules — house values */
-  --bg:          #F9F8EF;   /* ivory ground */
-  --bg2:         #FFFFFF;   /* surface: cards, sidebar, dialogs */
-  --bg3:         #F3F1E6;   /* hover / inset — between ground and rule */
-  --bg4:         #ECE9DC;   /* deeper inset */
-  --border:      #E7E4D6;   /* hairline (--line) */
-  --border2:     #D9D5C4;   /* stronger rule (--line-strong) */
+  --bg:          #F9F8EF;
+  --bg2:         #FFFFFF;
+  --bg3:         #F3F1E6;
+  --bg4:         #ECE9DC;
+  --border:      #E7E4D6;
+  --border2:     #D9D5C4;
 
-  /* ink — house values; --text2 sits between ink and ink-soft */
   --text:        #404040;
   --text2:       #585855;
-  --text3:       #7A7A76;   /* ink-soft: secondary text, never below AA on ivory */
+  --text3:       #7A7A76;   /* secondary text: never below AA on ivory */
 
-  /* meaning-carrying colours */
-  --accent:      #6E8B6E;   /* primary action — house sage (his choice, Q1) */
-  --accent2:     #4F684F;   /* its hover/pressed shade — house sage-deep */
-  /* Sage is 3.53:1 on ivory: enough for fills and large type, NOT for small
-     text. Wherever the accent colours text, it is sage-deep. */
+  --accent:      #6E8B6E;   /* primary action */
+  --accent2:     #4F684F;
+  /* Sage is 3.53:1 on ivory: enough for fills and large type, not small text. */
   --accent-text: #4F684F;
-  --green:       #4F684F;   /* house sage-deep: open access / success ("a good outcome") */
-  --yellow:      #9A6636;   /* caveats: Sci-Hub, "API required" — house caramel (his choice, Q3) */
-  --red:         #B01A45;   /* house accent-text: errors and danger only */
-  --purple:      #3A6EA5;   /* AI features — house info blue (his choice, Q2). Name kept for the existing rules */
-  --retract:     #B01A45;   /* a retracted paper — house magenta (his choice, Q4) */
-  --neutral:     #ADAFB0;   /* structural only — never carries text */
+  --green:       #4F684F;
+  --yellow:      #9A6636;   /* caveats: Sci-Hub, "API required" */
+  --red:         #B01A45;   /* errors and danger only */
+  --purple:      #3A6EA5;   /* AI features */
+  --retract:     #B01A45;   /* a retracted paper */
+  --neutral:     #ADAFB0;   /* structural only: never carries text */
   --on-accent:   #FFFFFF;   /* text and ticks on a filled accent/red control */
-  --wordmark:    #6E8B6E;   /* house sage, display size only */
-  --chrome-glass: rgba(249,248,239,0.92);   /* translucent header: ivory at 92% */
-  --scrim:       rgba(64,64,64,0.28);   /* dimming behind dialogs */
-  --scrim-deep:  rgba(64,64,64,0.40);   /* behind the PDF viewer */
+  --wordmark:    #6E8B6E;
+  --chrome-glass: rgba(249,248,239,0.92);
+  --scrim:       rgba(64,64,64,0.28);
+  --scrim-deep:  rgba(64,64,64,0.40);
 
-  /* tints behind coloured text */
   --accent-tint:  #EFF3EF;
   --accent-tint2: #DCE6DC;
   --green-tint:   #EFF3EF;
   --green-tint2:  #DCE6DC;
-  --yellow-tint:  #FCF8F2;   /* lighter than the house caramel-tint: caramel text on
-                                #F8F1E8 measures 4.33:1, under AA; on this, 4.59:1 */
+  --yellow-tint:  #FCF8F2;   /* caramel text on a darker tint (#F8F1E8) is 4.33:1, under AA; here 4.59:1 */
   --yellow-tint2: #F3E8DA;
   --red-tint:     #FBEAF0;
   --purple-tint:  #EDF3F9;
@@ -72,21 +56,15 @@
 
   --font:        'DM Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   --mono:        ui-monospace, SFMono-Regular, Menlo, monospace;
-  --radius:      5px;       /* controls */
-  --radius2:     8px;       /* cards, dialogs */
+  --radius:      5px;
+  --radius2:     8px;
   --shadow:      0 8px 28px rgba(64,64,64,0.12);
-  --shadow-dialog: 0 18px 48px rgba(64,64,64,0.22);   /* the house dialog's */
-  --input-bg:    #FCFBF5;   /* house surface-2: every text field */
+  --shadow-dialog: 0 18px 48px rgba(64,64,64,0.22);
+  --input-bg:    #FCFBF5;
   --transition:  0.15s ease;
 }
 
-/* ── Dark: follows macOS. SnowCOM's approved warm-charcoal palette, with
-   the same roles as the light one. The single value SnowCOM doesn't have
-   is the AI blue: the day blue is 3.28:1 on charcoal, so the night one is
-   #7FA7D6 (6.96:1), derived here and measured, not approved. ─────────── */
-/* The night ground, chosen by data-theme on <html>: set before the first
-   paint by the page's head (index.html) from Settings › Appearance, and
-   following the system while that says System (21 Oct, his ask). */
+/* ── Dark: data-theme on <html>, set before first paint by index.html's head ── */
 :root[data-theme="dark"] {
   color-scheme: dark;
   --bg:          #1B1A17;
@@ -97,17 +75,17 @@
   --border2:     #46433B;
   --text:        #ECEAE0;
   --text2:       #C9C6BB;
-  --text3:       #A3A095;   /* 6.65:1 on the ground */
-  --accent:      #93B293;   /* sage */
+  --text3:       #A3A095;
+  --accent:      #93B293;
   --accent2:     #A9C4A9;
-  --accent-text: #93B293;   /* 7.48:1 — no deep shade needed at night */
+  --accent-text: #93B293;
   --green:       #93B293;
-  --yellow:      #D19A62;   /* caramel */
-  --red:         #F0507A;   /* rose */
+  --yellow:      #D19A62;
+  --red:         #F0507A;
   --retract:     #F0507A;
-  --purple:      #7FA7D6;   /* AI — see note above */
+  --purple:      #7FA7D6;   /* 6.96:1; the day blue is only 3.28:1 here */
   --neutral:     #6B6960;
-  --on-accent:   #1B1A17;   /* charcoal on sage: 7.48:1 */
+  --on-accent:   #1B1A17;
   --wordmark:    #93B293;
   --chrome-glass: rgba(27,26,23,0.92);
   --scrim:       rgba(0,0,0,0.55);
@@ -128,8 +106,6 @@
 }
 :root[data-theme="dark"] ::-webkit-scrollbar-thumb { background: var(--border2); }
 
-/* 14px, and NO font smoothing override: DM Sans exactly as the other
-   applications render it. */
 html { font-size: 14px; }
 body {
   background: var(--bg);
@@ -139,13 +115,13 @@ body {
   min-height: 100vh;
 }
 
-/* ── Scrollbar ──────────────────────────────────────────────────────── */
+/* ── Scrollbar ── */
 ::-webkit-scrollbar { width: 7px; }
 ::-webkit-scrollbar-track { background: var(--bg3); }
 ::-webkit-scrollbar-thumb { background: var(--border2); border-radius: 4px; }
 ::-webkit-scrollbar-thumb:hover { background: var(--text3); }
 
-/* Databases */
+/* ── Databases ── */
 .db-list { padding: 0 12px; }
 .db-item {
   display: flex;
@@ -192,7 +168,7 @@ body {
 .db-badge.available { background: var(--green-tint); color: var(--green); }
 .db-badge.needs-key { background: var(--yellow-tint); color: var(--yellow); }
 
-/* API key prompt — the house dialog */
+/* ── API key prompt ── */
 .apikey-prompt-modal {
   background: var(--bg2);
   border-radius: var(--radius2);
@@ -248,7 +224,7 @@ body {
 }
 .select-all-btn:hover { border-color: var(--text3); }
 
-/* Filters */
+/* ── Filters ── */
 .filter-row { display: flex; gap: 8px; margin-bottom: 8px; }
 .filter-label {
   font-size: 0.72rem;
@@ -312,7 +288,7 @@ body {
 }
 .load-more-btn:hover { border-color: var(--text3); }
 
-/* History */
+/* ── History ── */
 .history-list {
   max-height: 140px;
   overflow-y: auto;
@@ -353,7 +329,7 @@ body {
 .history-item:hover .history-delete { opacity: 1; }
 .history-delete:hover { color: var(--red); }
 
-/* Three-dots menu */
+/* ── Three-dots menu ── */
 .section-with-menu {
   display: flex;
   align-items: center;
@@ -397,7 +373,7 @@ body {
   font: inherit;
   font-size: 0.82rem;
   font-weight: 400;
-  /* the menu sits inside an uppercase panel heading: take none of it */
+  /* undo the uppercase panel heading it sits inside */
   text-transform: none;
   letter-spacing: 0;
   padding: 8px 10px;
@@ -405,10 +381,10 @@ body {
   transition: background var(--transition);
 }
 .dots-item:hover { background: var(--bg3); color: var(--red); }
-/* Touch's stand-in for the menu (touch.css); the desktop keeps the dots. */
+/* Touch's stand-in for the menu (touch.css). */
 .section-clear { display: none; }
 
-/* Saved searches */
+/* ── Saved searches ── */
 .saved-list {
   max-height: 200px;
   overflow-y: auto;
@@ -466,7 +442,7 @@ body {
   font-style: italic;
 }
 
-/* ── Main area ───────────────────────────────────────────────────────── */
+/* ── Main area ── */
 .main { height: 100vh; overflow: hidden; }
 
 .search-input-wrap { flex: 1; position: relative; }
@@ -549,7 +525,7 @@ body {
   text-align: center;
 }
 
-/* ── Sort toggle (Relevance / Recent) ─────────────────────────────────── */
+/* ── Sort toggle ── */
 .sort-toggle {
   display: flex;
   border: 1px solid var(--border);
@@ -558,9 +534,7 @@ body {
   background: var(--bg2);
   flex-shrink: 0;
 }
-/* Two equal halves (his pick, 2 Oct 2026): the frame spans its row and the
-   halves fill it, so no empty box sits beside them, and a half no longer
-   grows when its word turns bold, which made the switch jump. */
+/* Equal halves: one doesn't grow when its word turns bold, so the switch can't jump. */
 .sort-opt {
   flex: 1 1 0;
   text-align: center;
@@ -574,8 +548,7 @@ body {
   white-space: nowrap;
   transition: background var(--transition), color var(--transition);
 }
-/* A half of a switch changes colour when pressed; shrinking (every other
-   button's press) moved it inside its frame. */
+/* Overrides the shrink-on-press, which would move the half inside its frame. */
 .sort-toggle .sort-opt:active { transform: none; }
 .sort-opt:hover { color: var(--text2); background: var(--bg3); }
 .sort-opt.active {
@@ -613,10 +586,7 @@ body {
 .ai-badge.ai-on  { color: var(--purple); }
 .ai-badge.ai-on .ico { background: var(--purple-tint); }
 
-/* ── Results area ────────────────────────────────────────────────────── */
-/* The whole window scrolls; the results are a readable centred column.
-   Top padding clears the floating top bar + status line, bottom padding
-   clears the dock. */
+/* ── Results area ── */
 .results-scroll {
   height: 100vh;
   overflow-y: auto;
@@ -628,7 +598,6 @@ body {
   margin: 0 auto;
 }
 
-/* MeSH */
 .mesh-box {
   padding: 0 0 12px;
   margin-bottom: 14px;
@@ -652,7 +621,6 @@ body {
 .mesh-tag:hover { border-color: var(--text3); }
 
 
-/* Results header */
 .results-header {
   display: flex;
   align-items: center;
@@ -681,12 +649,9 @@ body {
   transition: all var(--transition);
 }
 .action-btn:hover { border-color: var(--text3); }
-/* AI Synthesis is an AI feature, so it wears the AI colour (his Q2), as
-   Explain does, not the primary action's sage. */
 .action-btn.primary { background: var(--purple-tint); border-color: var(--purple-tint2); color: var(--purple); }
 .action-btn.primary:hover { background: var(--purple-tint2); }
 
-/* Source group */
 .source-group { margin-bottom: 28px; }
 .source-group-title {
   font-size: 0.7rem;
@@ -750,11 +715,7 @@ body {
   to   { opacity: 1; transform: translateY(0); }
 }
 
-/* Article card */
-/* LINES AND GROUND, NOT OUTLINED CARDS (his choice, 19 Sep, as in
-   his other apps): a paper sits on the page's own ivory and is separated from
-   the next by one hairline. The source heading's rule already opens the
-   list, so each paper draws only the rule under itself. */
+/* ── Article card ── */
 .article-card {
   background: transparent;
   border: 0;
@@ -802,7 +763,6 @@ body {
   margin-bottom: 8px;
 }
 
-/* A card without an abstract says why (not in PubMed, PubMed unreachable…). */
 .abstract-note {
   font-size: 0.72rem;
   color: var(--text3);
@@ -826,7 +786,6 @@ body {
   -webkit-line-clamp: unset;
 }
 
-/* What every AI text carries: that AI wrote it, and to check it. */
 .settings-hint.ai-note { margin: 0 0 10px; }
 .assistant-panel .settings-hint.ai-note { margin: 0; padding: 6px 16px; }
 .ai-oneliner {
@@ -880,7 +839,7 @@ body {
 }
 .link-btn.scihub:hover { background: var(--yellow-tint2); }
 
-/* Sci-Hub button + alternates dropdown */
+/* ── Sci-Hub button + alternates dropdown ── */
 .scihub-group {
   position: relative;
   display: inline-flex;
@@ -982,9 +941,8 @@ body {
 }
 .expand-btn:hover { color: var(--text); }
 
-/* ── Synthesis panel ─────────────────────────────────────────────────── */
-/* The synthesis is a floating sheet above the dock (no scrim: it's read
-   alongside the results, not instead of them). */
+/* ── Synthesis panel ── */
+/* No scrim: it's read alongside the results. */
 .synthesis-panel {
   display: none;
   position: fixed;
@@ -1006,8 +964,7 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  /* PINNED. The sheet follows the text as it streams, which scrolled its own
-     title, Stop and close out of reach (found on the live walk, 19 Sep). */
+  /* The sheet follows the streaming text; pinned, its title and Stop stay in reach. */
   position: sticky;
   top: -18px;
   z-index: 1;
@@ -1051,8 +1008,6 @@ body {
 }
 .synthesis-stop:hover { background: var(--red-tint); }
 
-/* Search button in 'Stop' state: the house danger button, outlined (his
-   choice, 19 Sep). Stopping keeps what was found, so it is no solid alarm. */
 .search-btn.stop-btn {
   background: var(--bg2);
   color: var(--red);
@@ -1066,17 +1021,14 @@ body {
   white-space: pre-wrap;
 }
 
-/* ── Explain modal ───────────────────────────────────────────────────── */
+/* ── Explain modal ── */
 .modal-overlay {
   display: none;
   position: fixed;
   inset: 0;
   background: var(--scrim);
-  /* ABOVE THE CHROME. At 1000 every dialog opened UNDER the top bar (1300),
-     the status line and the dock: they stayed undimmed and covered the
-     dialog's own header and buttons. Stack, low to high: chrome 1300, dock
-     panels 1350, synthesis 1400, assistant 1600, PDF viewer 1700, dialogs
-     1800 (so Explain or an error can open over the PDF), error 2100. */
+  /* Stack, low to high: chrome 1300, dock panels 1350, synthesis 1400, assistant 1600,
+     PDF viewer 1700, dialogs 1800 (they open over the PDF too), error 2100. */
   z-index: 1800;
   align-items: center;
   justify-content: center;
@@ -1084,7 +1036,7 @@ body {
 }
 .modal-overlay.open { display: flex; }
 
-/* PDF viewer — larger modal, near-fullscreen */
+/* ── PDF viewer ── */
 .pdf-overlay {
   display: none;
   position: fixed;
@@ -1221,9 +1173,7 @@ body {
   flex-direction: column;
   box-shadow: var(--shadow-dialog);
 }
-/* THE HOUSE DIALOG (his choice, 19 Sep): no outline, no header bar, no
-   corner ✕. The title opens the body; the way out is a button at the
-   bottom right, beside the action, as in the error dialog. */
+/* ── Dialog header ── */
 .modal-header {
   padding: 22px 24px 8px;
   display: flex;
@@ -1249,7 +1199,7 @@ body {
   white-space: pre-wrap;
 }
 
-/* ── Citation graph modal ────────────────────────────────────────────── */
+/* ── Citation graph modal ── */
 .modal-wide { max-width: 920px; }
 .cite-loading {
   text-align: center;
@@ -1268,7 +1218,6 @@ body {
   vertical-align: middle;
   margin-right: 8px;
 }
-/* SVG graph area */
 .cite-graph-wrap {
   border-top: 1px solid var(--border);
   border-bottom: 1px solid var(--border);
@@ -1277,8 +1226,8 @@ body {
 }
 .cite-graph-svg { display: block; width: 100%; height: 280px; }
 .cite-node-center { fill: var(--accent); }
-.cite-node-ref    { fill: var(--yellow); }   /* his choice, 19 Sep: references caramel, */
-.cite-node-cit    { fill: var(--text); }     /* cited-by ink, this paper sage */
+.cite-node-ref    { fill: var(--yellow); }
+.cite-node-cit    { fill: var(--text); }
 .cite-link { stroke: var(--border2); stroke-width: 1.5; }
 .cite-node-label {
   font-family: var(--font);
@@ -1307,7 +1256,6 @@ body {
 .cite-dot.ref    { background: var(--yellow); }
 .cite-dot.cit    { background: var(--text); }
 
-/* Lists */
 .cite-columns {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -1385,7 +1333,7 @@ body {
   font-size: 0.85rem;
 }
 
-/* ── Settings modal ──────────────────────────────────────────────────── */
+/* ── Settings modal ── */
 .settings-modal {
   background: var(--bg2);
   border-radius: var(--radius2);
@@ -1431,7 +1379,7 @@ body {
   font-size: 0.85rem;
   color: var(--text);
   font-weight: 700;
-  margin-right: auto;       /* push status + buttons to the right */
+  margin-right: auto;
   white-space: nowrap;
 }
 .proxy-status {
@@ -1450,7 +1398,7 @@ body {
   cursor: pointer;
   font-size: 0.74rem;
   padding: 4px 12px;
-  white-space: nowrap;       /* keep "Set up" on one line */
+  white-space: nowrap;
 }
 .proxy-row .proxy-edit:hover { border-color: var(--accent); color: var(--accent-text); }
 .proxy-row .proxy-del {
@@ -1463,25 +1411,21 @@ body {
   padding: 2px 4px;
 }
 .proxy-row .proxy-del:hover { color: var(--red); }
-/* "Remember sign-in", on its own line under the library's name. */
 .proxy-row { flex-wrap: wrap; }
 .proxy-row .proxy-remember { flex-basis: 100%; box-sizing: border-box; padding-left: 23px; }
 .proxy-remember .settings-hint { margin-left: 22px; margin-top: 2px; }
-/* Library resources: a resource of one's own shows its search address under its name. */
 .proxy-row .resource-address { flex-basis: 100%; box-sizing: border-box; padding-left: 23px;
                                font-size: 0.7rem; color: var(--text3); overflow-wrap: anywhere; }
 .proxy-row .proxy-del .ico { width: 12px; height: 12px; }
 .settings-field .resource-input { margin-top: 8px; }
-/* Options › Languages: the chips set, or "Any", then the menu to add one. */
 .language-field { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .language-list { display: contents; }
 .language-any { font-size: 0.8rem; color: var(--text3); }
 .language-field .language-add { flex: 1 1 140px; min-width: 0; }
 .proxy-add-btn, .update-check-btn { margin-top: 10px; font-size: 0.8rem; padding: 6px 12px; }
-/* Settings ▸ Updates: the running version, above the button that checks. */
 .settings-version { font-size: 0.88rem; color: var(--text); }
 
-/* Proxy editor popup */
+/* ── Proxy editor popup ── */
 .proxy-editor-modal {
   background: var(--bg2);
   border-radius: var(--radius2);
@@ -1546,15 +1490,13 @@ body {
 .settings-field select:focus,
 .settings-field input:not([type=radio]):not([type=checkbox]):focus { border-color: var(--accent); }
 .settings-field input:not([type=radio])::placeholder { color: var(--text3); }
-/* A list is as tall as the fields around it: WebKit ignores its padding */
+/* WebKit ignores a select's padding: the height matches the fields around it. */
 .settings-field select { height: 39px; }
-/* A field with a key already saved gets a green-tinted cue */
 .settings-field input.has-saved {
   border-color: var(--green);
   background: var(--green-tint);
 }
 .settings-field input.has-saved::placeholder { color: var(--green); }
-/* Two model fields under one label: a little air between them */
 .settings-field .model-input + .model-input { margin-top: 8px; }
 .settings-footer {
   padding: 12px 24px 20px;
@@ -1576,9 +1518,7 @@ body {
   transition: background var(--transition);
 }
 .btn-primary:hover { background: var(--accent2); }
-/* A button that can't be pressed says so by going quiet, not by fading: a
-   washed-out sage still read as the primary action (Send to Zotero with
-   Zotero closed). */
+/* Quiet, not faded: a washed-out sage still reads as the primary action. */
 .btn-primary:disabled, .btn-primary:disabled:hover {
   background: var(--bg3); border-color: var(--border2); color: var(--text3); cursor: not-allowed; }
 .btn-secondary {
@@ -1595,7 +1535,7 @@ body {
 }
 .btn-secondary:hover { border-color: var(--text3); }
 
-/* Export modal */
+/* ── Export modal ── */
 .export-options { display: flex; flex-direction: column; gap: 0; padding: 12px 24px; }
 .export-options .export-scope { margin-bottom: 10px; }
 .export-options .export-divider { margin: 16px 0 4px; }
@@ -1611,7 +1551,6 @@ body {
 .export-opt-label { font-size: 0.88rem; display: flex; align-items: center; gap: 6px; }
 .export-opt-sub { font-size: 0.78rem; color: var(--text3); }
 
-/* Zotero direct-export row */
 .zotero-export-row {
   display: flex;
   align-items: center;
@@ -1651,7 +1590,7 @@ body {
   border-radius: 0 0 var(--radius2) var(--radius2);
 }
 
-/* ── Empty / loading states ──────────────────────────────────────────── */
+/* ── Empty / loading states ── */
 .empty-state {
   display: flex;
   flex-direction: column;
@@ -1667,14 +1606,13 @@ body {
 .empty-title { font-size: 0.95rem; color: var(--text2); }
 .empty-sub { font-size: 0.85rem; max-width: 360px; line-height: 1.6; }
 .empty-state { min-height: calc(100vh - 260px); }
-/* The name lives here only, large, as in SnowCOM — not in a bar. */
 .wordmark { font-size: 3.2rem; font-weight: 800; letter-spacing: -0.03em; line-height: 1;
             color: var(--text); }
 .wordmark span { color: var(--wordmark); }
 .wordmark-sub { font-size: 0.72rem; letter-spacing: 0.06em; text-transform: uppercase;
                 color: var(--text3); margin: -2px 0 10px; font-variant-numeric: tabular-nums; }
 
-/* ── Onboarding modal ──────────────────────────────────────────────── */
+/* ── Onboarding modal ── */
 .onboard-modal {
   background: var(--bg2);
   border-radius: var(--radius2);
@@ -1804,7 +1742,7 @@ body {
 }
 .onboard-dismiss input { cursor: pointer; }
 
-/* ── Update modal ──────────────────────────────────────────────────── */
+/* ── Update modal ── */
 .update-modal {
   background: var(--bg2);
   border-radius: var(--radius2);
@@ -1854,7 +1792,7 @@ body {
   animation: spin 0.7s linear infinite;
 }
 
-/* ── AI Assistant ──────────────────────────────────────────────────── */
+/* ── AI Assistant ── */
 .assistant-panel {
   position: fixed;
   bottom: 92px;
@@ -1975,7 +1913,7 @@ body {
   line-height: 1.4;
 }
 .suggestion-chip:hover { border-color: var(--text3); }
-/* The sparkle, drawn: the line icon as a mask, so it takes the text colour. */
+/* The line icon as a mask, so it takes the text colour. */
 .suggestion-chip::before {
   content: ''; display: inline-block; width: 13px; height: 13px; margin-right: 5px;
   vertical-align: -2px; background: var(--purple);
@@ -2026,14 +1964,11 @@ body {
 .assistant-send:hover { background: var(--accent2); }
 .assistant-send:disabled { opacity: 0.5; cursor: default; }
 
-/* toast */
+/* ── Toast ── */
 .toast {
   position: fixed;
-  /* In the window's bottom-right corner, level with the dock (his ask, 21 Oct:
-     92px up, it floated beside nothing), and never so wide as to reach the
-     dock in the middle: half the window less half the dock (500px with its
-     labels, 345px without, below 1080px) and a margin each side. The window
-     is never narrower than 940px, so there is always room: 260px or more. */
+  /* Never reaches the dock: half the window less half the dock (500px, or 345px
+     below 1080px) and margins. The window is never under 940px, so 260px or more. */
   bottom: 14px;
   right: 14px;
   background: var(--bg2);
@@ -2048,9 +1983,7 @@ body {
   opacity: 0;
   transition: all 0.25s ease;
   max-width: min(320px, calc(50vw - 280px));
-  /* Never in the way of a tap, shown or not: hidden, it still lay over the
-     iPhone's Settings Save button and took every tap (his Zotero key never
-     saved, 21 Oct). */
+  /* Takes no taps: even hidden it lies over other buttons, such as Settings' Save on a phone. */
   pointer-events: none;
 }
 .toast.show { transform: translateY(0); opacity: 1; }
@@ -2058,18 +1991,12 @@ body {
   .toast { max-width: min(320px, calc(50vw - 202px)); }
 }
 .toast.green { background: var(--green-tint); border-color: var(--green-tint2); color: var(--green); }
-/* HIDDEN MEANS HIDDEN. The browser's own [hidden]{display:none} is a user-
-   agent rule, and any author rule that sets display (.dock-btn is flex)
-   beats it — which left the Assistant button showing with AI off. */
+/* Any author rule that sets display beats the browser's own [hidden] rule. */
 [hidden] { display: none !important; }
 
-/* ══════════════════════════════════════════════════════════════════════
-   NEW COMPONENTS (this revision)
-   ══════════════════════════════════════════════════════════════════════ */
+/* ── Error / refusal / question dialogs ── */
 
-/* Error / refusal dialog. The top rule is the house error colour. Always the
-   top-most layer: a refusal raised from inside another dialog must not open
-   behind it. */
+/* Topmost: a refusal raised inside another dialog must not open behind it. */
 #failOverlay, #askOverlay { z-index: 2100; }
 .fail-modal {
   background: var(--bg2);
@@ -2083,7 +2010,6 @@ body {
 .fail-title { font-size: 1rem; font-weight: 700; letter-spacing: -0.005em; margin-bottom: 8px; }
 .fail-text  { font-size: 0.88rem; color: var(--text2); white-space: pre-wrap; margin-bottom: 18px; }
 .fail-actions { display: flex; justify-content: flex-end; gap: 8px; }
-/* The question dialog: the error dialog's shape without its red rule. */
 .ask-modal {
   background: var(--bg2);
   border-radius: var(--radius2);
@@ -2094,16 +2020,14 @@ body {
 }
 .ask-modal .fail-text:empty { display: none; }
 .ask-modal .settings-field { margin: -6px 0 18px; }
-/* A destructive confirmation: outlined in the danger colour, never filled. */
 .btn-primary.danger { background: var(--bg2); color: var(--red); border-color: var(--red); }
 .btn-primary.danger:hover { background: var(--red-tint); }
 .export-scope { font-size: 0.8rem; color: var(--text2); }
 
-/* Study-design badges: neutral on purpose. A colour here would read as a
-   verdict on the evidence; the words carry the information. */
+/* ── Card badges and notes ──
+   Neutral on purpose: a colour here would read as a verdict on the evidence. */
 .meta-tag.ptype { background: var(--bg2); border: 1px solid var(--border2); color: var(--text2); }
 
-/* A retraction is said on the card, above the title. */
 .retraction-note {
   font-size: 0.78rem;
   line-height: 1.45;
@@ -2117,7 +2041,7 @@ body {
 .retraction-note.concern { border-left-color: var(--yellow); background: var(--yellow-tint); color: var(--yellow); }
 .article-card.is-retracted .article-title { text-decoration: line-through; text-decoration-thickness: 1px; }
 
-/* Filters over the results already on screen */
+/* ── Result filters, key removal, MeSH buttons ── */
 .result-filters {
   display: flex;
   flex-wrap: wrap;
@@ -2140,7 +2064,6 @@ body {
 .rf-count { color: var(--text3); font-variant-numeric: tabular-nums; }
 .article-card[hidden] { display: none; }
 
-/* Removing a saved API key in Settings */
 .key-remove {
   margin-top: 6px;
   font: inherit;
@@ -2155,18 +2078,11 @@ body {
 }
 .key-remove:hover { border-color: var(--red); color: var(--red); }
 
-/* MeSH / spelling suggestions are buttons now (keyboard-reachable) */
 button.mesh-tag { font: inherit; font-size: 0.8rem; }
 .mesh-box + .mesh-box { margin-top: -2px; }
 
 
-/* ══════════════════════════════════════════════════════════════════════
-   THE FLOATING LAYOUT (his, 19 Sep): the question in a bar at the top,
-   everything else in a macOS-style dock at the bottom, panels rising from
-   the button that opened them. Both bars are the same material: the
-   ivory at 92% over a 20px blur, a hairline edge, a soft shadow — larger
-   surface, deeper shadow.
-   ══════════════════════════════════════════════════════════════════════ */
+/* ── Floating layout: top bar, dock, panels ── */
 .ico { width: 18px; height: 18px; flex: none; display: inline-block; vertical-align: -3px; }
 
 .topbar, .dock, .status-hud {
@@ -2205,7 +2121,6 @@ button.mesh-tag { font: inherit; font-size: 0.8rem; }
 }
 .topbar .search-btn { border-radius: 9px; padding: 9px 20px; font-size: 0.9rem; }
 
-/* What will be searched — beside the button that searches it. */
 .sources-chip {
   display: inline-flex; align-items: center; gap: 6px;
   max-width: 220px;
@@ -2221,9 +2136,7 @@ button.mesh-tag { font: inherit; font-size: 0.8rem; }
 .sources-chip:hover, .sources-chip.on { border-color: var(--accent); color: var(--text); }
 .sources-chip.empty { border-color: var(--red); color: var(--red); }
 
-/* Author and institution: OpenAlex's suggestions open under the field, in
-   the panel's flow (a floating list would be cut by the panel's scroll), and
-   each filter in use is a chip in the top bar, in the sources chip's style. */
+/* In the panel's flow: a floating list would be cut by the panel's scroll. */
 .people-list {
   margin-top: 4px; padding: 3px; max-height: 232px; overflow-y: auto;
   border: 1px solid var(--border2); border-radius: var(--radius); background: var(--bg2);
@@ -2236,7 +2149,6 @@ button.mesh-tag { font: inherit; font-size: 0.8rem; }
 .people-chips { display: contents; }
 .sources-chip.people-chip { max-width: 190px; padding: 0 5px 0 0; gap: 0; cursor: default; }
 .people-chip button { background: none; border: 0; font: inherit; color: inherit; cursor: pointer; }
-/* Inside the chip's frame a press does not shrink (as the order switch). */
 .sources-chip.people-chip button:active { transform: none; }
 .people-chip-name { min-width: 0; padding: 7px 3px 7px 11px; }
 .people-chip-name span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -2281,7 +2193,7 @@ button.mesh-tag { font: inherit; font-size: 0.8rem; }
 .dock-label { line-height: 1.1; white-space: nowrap; }
 .dock-sep { width: 1px; margin: 8px 4px; background: var(--border2); }
 
-/* Panels rise from their button; one at a time. */
+/* ── Dock panels ── */
 .dock-panel {
   position: fixed;
   z-index: 1350;
@@ -2313,13 +2225,10 @@ button.mesh-tag { font: inherit; font-size: 0.8rem; }
   display: grid; grid-template-columns: auto 1fr; gap: 10px 14px; align-items: center;
 }
 .opt-grid .filter-label { margin: 0; }
-/* With the suggestions open, the label stays level with its field, not the list. */
 .opt-grid .people-label { align-self: start; margin-top: 9px; }
 .opt-grid .filter-row { margin: 0; }
 .opt-grid .search-hint { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: 0; }
-/* "Matching" level with the Strict switch, the first line of its row: centred
-   on the whole row, it sat below the switch once the hint wrapped to a second
-   line (his iPad, 21 Oct). */
+/* Level with the Strict switch even when the hint wraps to a second line. */
 .opt-grid .filter-label:has(+ .search-hint), .opt-grid .search-hint { align-self: baseline; }
 .syntax-help { margin-top: 14px; font-size: 0.78rem; color: var(--text2); }
 .syntax-help summary { cursor: pointer; color: var(--text3); }
@@ -2327,7 +2236,6 @@ button.mesh-tag { font: inherit; font-size: 0.8rem; }
 .syntax-help code { font-family: var(--mono); font-size: 0.74rem; background: var(--bg3);
                     border-radius: 3px; padding: 0 4px; }
 
-/* Narrow windows: the dock keeps its icons and drops the words. */
 @media (max-width: 1080px) {
   .dock-btn { min-width: 44px; }
   .dock-label { display: none; }
@@ -2341,24 +2249,13 @@ button.mesh-tag { font: inherit; font-size: 0.8rem; }
     backdrop-filter: none; border-color: var(--text3); }
 }
 
-/* ══════════════════════════════════════════════════════════════════════
-   FROM THE APPLE DESIGN GUIDANCE (emilkowalski/skills apple-design), the
-   parts that fit a search tool, as applied in his other apps. None adds a
-   colour.
-   ══════════════════════════════════════════════════════════════════════ */
-
-/* FEEDBACK ON THE PRESS, NOT THE RELEASE. */
 button, .link-btn, .db-item, .history-text, .saved-item-main {
   transition: transform 100ms ease-out, background var(--transition),
               border-color var(--transition), color var(--transition);
 }
 button:active:not(:disabled), .link-btn:active { transform: scale(0.97); }
 
-/* A TRANSLUCENT RESULTS HEADER. The results scroll under it. 92%, not the
-   72% another app's footer uses: that footer sits over sparse panels, this
-   header sits over dense bold titles, and at 72% a title read through the
-   article count (seen on the first render). Its text still measures
-   against ivory. */
+/* 92%: at 72% the bold titles scrolling under it read through. */
 .results-header {
   position: sticky;
   top: -16px;                      /* sticks 102px down: just under the top bar and status line */
@@ -2372,11 +2269,8 @@ button:active:not(:disabled), .link-btn:active { transform: scale(0.97); }
   box-shadow: 0 1px 0 var(--border);
 }
 
-/* ONCE STUCK, NOTHING SCROLLS ABOVE IT. The header sticks 102px down, and
-   the band between it and the top of the window was open: scrolled titles
-   passed through it, under the status line (found on the first live walk,
-   19 Sep). The band is painted only while stuck (`.stuck`, set in app.js),
-   because at rest the MeSH suggestions sit exactly there. */
+/* Covers the open band above the stuck header. Only while stuck (app.js): at rest
+   the MeSH suggestions sit there. */
 .results-header.stuck::before {
   content: '';
   position: absolute;
@@ -2387,16 +2281,14 @@ button:active:not(:disabled), .link-btn:active { transform: scale(0.97); }
   pointer-events: none;
 }
 
-/* TRACKING BY SIZE: large type tightens, body stays at 0, small capitals open. */
 .article-title   { letter-spacing: -0.005em; }
 .modal-title, .settings-title, .update-title, .apikey-prompt-title { letter-spacing: -0.01em; }
 .empty-title     { letter-spacing: -0.015em; line-height: 1.25; }
 
-/* Keyboard focus is shown, and only for the keyboard. */
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .search-input:focus-visible, .filter-input:focus-visible { outline: none; }
 
-/* WHAT THE OPERATOR'S SYSTEM HAS ASKED FOR. */
+/* ── Accessibility settings ── */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; animation: none !important; }
   button:active:not(:disabled), .link-btn:active { transform: none; }
@@ -2412,9 +2304,7 @@ button:active:not(:disabled), .link-btn:active { transform: scale(0.97); }
   button { border-color: var(--text3); }
 }
 
-/* ── Drawn icons inside buttons and lines of text (his choice, 19 Sep:
-   the dock's line icons replace the typed glyphs everywhere). Sized to the
-   text they sit in, not to the dock's 22px. */
+/* ── Drawn icons inside buttons and text ── */
 .link-btn .ico, .action-btn .ico, .pdf-action .ico, .pdf-zoom-btn .ico,
 .synthesis-stop .ico, .cite-item-meta .ico { width: 14px; height: 14px; vertical-align: -2px; }
 .ai-oneliner .ico, .msg-typing .ico, .onboard-step .ico { width: 14px; height: 14px; vertical-align: -2px; }
@@ -2423,10 +2313,8 @@ button:active:not(:disabled), .link-btn:active { transform: scale(0.97); }
 .assistant-send { display: inline-flex; align-items: center; justify-content: center; }
 .pdf-action, .pdf-fit-btn, .synthesis-stop { display: inline-flex; align-items: center; gap: 5px; }
 
-/* ── AI text, rendered from Markdown (renderMd in app.js) ─────────────────
-   House typography: headings in ink and weight, no colour; lists indented;
-   inline code as the house code chip. The containers stop preserving raw
-   whitespace, because the paragraphs now carry the spacing. */
+/* ── AI text, rendered from Markdown (renderMd in app.js) ──
+   pre-wrap off: the paragraphs carry the spacing. */
 .modal-text, .synthesis-text, .msg.assistant { white-space: normal; }
 .modal-text p, .synthesis-text p, .msg.assistant p { margin: 0 0 0.7em; }
 .modal-text p:last-child, .synthesis-text p:last-child, .msg.assistant p:last-child { margin-bottom: 0; }
@@ -2445,26 +2333,17 @@ button:active:not(:disabled), .link-btn:active { transform: scale(0.97); }
 .modal-text hr, .synthesis-text hr { border: 0; border-top: 1px solid var(--border); margin: 1em 0; }
 .modal-text { line-height: 1.65; }
 
-/* A switch in Settings: the checkbox and its words on one line, in ink. */
 .settings-field label.settings-check { display: flex; align-items: center; gap: 8px;
   font-size: 0.88rem; color: var(--text); margin: 0; cursor: pointer; }
 .settings-check input { margin: 0; }
-/* A fenced block from the AI: usually a search string to copy, so it keeps
-   its own line breaks and the house's code chip colours. */
 .modal-text pre, .synthesis-text pre, .msg.assistant pre {
   margin: 0 0 0.7em; padding: 10px 12px; overflow-x: auto;
   background: var(--input-bg); border: 1px solid var(--border); border-radius: var(--radius); }
 .modal-text pre code, .synthesis-text pre code, .msg.assistant pre code {
   background: none; border: 0; padding: 0; font-size: 0.85em; }
 
-/* ── Tick boxes and radio buttons, drawn here ───────────────────────────────
-   `accent-color` only arrived in Safari 15.4, and the department iMac runs
-   15.1: there every tick was the system blue instead of the house sage. These
-   are drawn in CSS instead, so both Macs show the same control — the same way
-   the Databases list has always drawn its own ticks.
-
-   The input keeps being a real checkbox/radio: only its painting changes, so
-   the keyboard, the label click and the form state are the browser's still. */
+/* ── Tick boxes and radio buttons ──
+   accent-color needs Safari 15.4 and Monterey can have 15.1, so they are drawn here. */
 input[type=checkbox], input[type=radio] {
   appearance: none; -webkit-appearance: none;
   width: 15px; height: 15px; flex: none; margin: 0;
@@ -2486,16 +2365,11 @@ input[type=radio]:checked::after {
 }
 input[type=checkbox]:disabled, input[type=radio]:disabled { opacity: 0.45; cursor: not-allowed; }
 input[type=checkbox]:hover:not(:disabled), input[type=radio]:hover:not(:disabled) { border-color: var(--text3); }
-/* The focus ring: `:focus-visible` on its own would leave the old Safari with
-   no ring at all, since it drops the whole rule. Ring on focus, then taken
-   back for the mouse wherever :focus-visible IS understood. */
+/* A Safari without :focus-visible drops the whole rule, so ring on :focus, undone for the mouse. */
 input[type=checkbox]:focus, input[type=radio]:focus { outline: 2px solid var(--accent); outline-offset: 2px; }
 input[type=checkbox]:focus:not(:focus-visible), input[type=radio]:focus:not(:focus-visible) { outline: none; }
 
-/* The AI tab (dock › AI): the switch, the month's spending, the limit. A
-   row is the words on the left and the control on the right, as the
-   system's own settings lay them. The spending is ink, not a verdict
-   colour — until it has run into the limit, which is a caveat, so caramel. */
+/* ── AI tab ── */
 .ai-row {
   display: flex; align-items: center; justify-content: space-between; gap: 14px;
   padding: 6px 4px;
@@ -2512,7 +2386,6 @@ input[type=checkbox]:focus:not(:focus-visible), input[type=radio]:focus:not(:foc
 .ai-cap-row.off { opacity: 0.55; }
 #set_ai_cap { width: 110px; max-width: 110px; }
 
-/* What a new version changes, listed in the update prompt. */
 .update-changes { margin: 12px 0 0; padding-left: 1.2em; font-size: 0.88rem;
   color: var(--text2); line-height: 1.5; }
 .update-changes li { margin-bottom: 4px; }

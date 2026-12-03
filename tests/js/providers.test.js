@@ -1,16 +1,10 @@
-// The AI provider: Anthropic directly, or OpenRouter in front of it. The page
-// shows the key field of the provider in use and names it where the AI panel
-// says whose key is needed.
-//
-//     node --test tests/js/*.test.js      (or just run the pytest suite)
+// The AI provider.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { load } from "./load.mjs";
 
 const fns = load(["renderAiProvider", "setAiProvider", "closeSettings", "_aiNeeds", "loadLocalModels", "escHtml"]);
 
-// The page around it, faked: the provider toggle, the two key fields, the
-// models, and the AI panel's words.
 function fakePage() {
   const els = {};
   const buttons = [
@@ -109,7 +103,6 @@ test("picking Local shows the server and the model, and no key", () => {
   assert.match(els.aiKeyHint.textContent, /local model/);
 });
 
-// The list of models, as the server answers.
 async function listed(answer, saved) {
   const {els} = setup("local");
   globalThis.localModel = saved;

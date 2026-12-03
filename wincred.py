@@ -1,24 +1,7 @@
 # MedSearch — Windows Credential Manager.
 # Copyright 2026 Riccardo Nevoso. Licensed under the Apache License, Version 2.0.
-"""The Windows counterpart of the Keychain: Credential Manager.
-
-WHY THIS ONE. It is where Windows keeps an app's secrets for the person signed
-in: encrypted with their Windows login, and listed one by one under Control
-Panel ▸ Credential Manager ▸ Windows Credentials, where they can be seen and
-removed. It is part of every Windows, so there is nothing to install.
-
-HOW. advapi32's CredRead, CredWrite and CredDelete, called through ctypes in
-MedSearch's own process, so a secret never goes on a command line. Each is a
-generic credential: its target says what it is ("MedSearch/anthropic_api_key",
-"MedSearch sign-in (unitn.it)"), its user name is the account.
-
-THIS COMPUTER ONLY. Kept for this PC (CRED_PERSIST_LOCAL_MACHINE); a roaming
-profile does not carry it to other computers.
-
-THREE ANSWERS, NOT TWO. `read` tells "there is no such credential" (MISSING)
-apart from "Windows would not say" (FAILED), as secrets_store.py needs: only
-the first is an answer about what is stored.
-"""
+"""Windows Credential Manager through ctypes, so a secret never goes on a command line.
+Kept on this PC only. "No such credential" (MISSING) differs from "would not say" (FAILED)."""
 from __future__ import annotations
 
 import ctypes
@@ -57,8 +40,6 @@ PCREDENTIAL = ctypes.POINTER(CREDENTIAL)
 
 
 class _Advapi32:
-    """The four calls, typed, and the error each failure left behind."""
-
     def __init__(self):
         dll = ctypes.WinDLL("advapi32", use_last_error=True)
         dll.CredReadW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD,
@@ -78,7 +59,7 @@ class _Advapi32:
         return ctypes.get_last_error()
 
 
-#: advapi32, once asked for; the tests put a fake here.
+#: The tests put a fake here.
 API = None
 
 
@@ -118,7 +99,6 @@ def read(target: str):
 
 
 def write(target: str, user: str, secret: str, comment: str = "") -> bool:
-    """Store (or replace) a credential; False if Windows refused it."""
     api = _api()
     data = secret.encode("utf-8")
     if api is None or len(data) > MAX_SECRET:

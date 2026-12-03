@@ -1,5 +1,3 @@
-"""The HTTP surface: the request guard, the search stream, settings, export,
-the assistant, and the PDF proxy's allowlist."""
 import json
 import os
 import subprocess
@@ -14,7 +12,7 @@ from conftest import BASE, article, sse_events
 ROOT = Path(__file__).resolve().parent.parent
 
 
-# ── Request guard ───────────────────────────────────────────────────────────
+# ── Request guard
 
 def test_a_request_without_the_token_is_refused(client):
     assert client.post("/update/apply", base_url=BASE).status_code == 403
@@ -40,14 +38,12 @@ def test_eventsource_urls_may_carry_the_token_as_a_parameter(client):
 
 def test_a_malformed_json_body_is_not_a_server_error(client, auth):
     r = client.post("/export", data="not json", headers=auth, base_url=BASE)
-    assert r.status_code == 400          # "no articles", not a 500
+    assert r.status_code == 400
 
 
-# ── Search stream ───────────────────────────────────────────────────────────
+# ── Search stream
 
 def _fake_sources(monkeypatch, results, calls=None):
-    """Replace every search function with one returning canned results and
-    recording the offset it was asked for."""
     def make(key):
         def run(query, max_r, y_from, y_to, **kw):
             if calls is not None:
@@ -87,8 +83,6 @@ def test_load_more_asks_each_source_for_its_own_next_batch(client, auth, monkeyp
     _search(client, auth)
     calls.clear()
     _search(client, auth, load_more=True)
-    # Each source continues from ITS OWN position (10), not from the number
-    # of results shown across all sources.
     assert sorted(calls) == [("cochrane", 10), ("pubmed", 10)]
 
 
@@ -126,7 +120,7 @@ def test_history_survives_a_restart(client, auth, monkeypatch):
     assert A._load_history() == ["second", "first"]
 
 
-# ── Settings ────────────────────────────────────────────────────────────────
+# ── Settings
 
 def test_a_blank_field_keeps_the_saved_key_and_clear_removes_it(client, auth):
     client.post("/settings", json={"pubmed_api_key": "abcd1234"}, headers=auth, base_url=BASE)
@@ -147,7 +141,7 @@ def test_saved_searches_keep_their_sort_order(client, auth):
     assert r.json["saved"][-1]["sort"] == "date"
 
 
-# ── Export selection ────────────────────────────────────────────────────────
+# ── Export selection
 
 def test_export_covers_only_the_filtered_articles_when_given(client, auth, tmp_path, monkeypatch):
     monkeypatch.setattr(A.Path, "home", staticmethod(lambda: tmp_path))
@@ -167,7 +161,7 @@ def test_export_without_indices_covers_everything(client, auth, tmp_path, monkey
     assert r.json["count"] == 3
 
 
-# ── Assistant ───────────────────────────────────────────────────────────────
+# ── Assistant
 
 def test_the_conversation_sent_to_the_api_always_opens_with_a_user_turn(client, auth, monkeypatch):
     sent = {}
@@ -190,7 +184,7 @@ def test_malformed_chat_messages_are_dropped_not_crashed_on(client, auth):
     assert sse_events(r)[0]["type"] == "error"
 
 
-# ── Claude streaming ────────────────────────────────────────────────────────
+# ── Claude streaming
 
 class _FakeStream:
     def __init__(self, lines):
@@ -242,7 +236,7 @@ def test_one_liners_use_the_fast_model(monkeypatch):
     assert seen["model"] == A.MODEL_FAST
 
 
-# ── PDF proxy allowlist ─────────────────────────────────────────────────────
+# ── PDF proxy allowlist
 
 def test_the_proxy_refuses_a_url_that_merely_contains_a_known_doi(client, auth):
     A.SESSION["articles"] = [article(doi="10.1/known", access_kind="doi",
@@ -267,9 +261,8 @@ def test_local_addresses_are_private():
     assert not A._is_private_host("93.184.216.34")
 
 
-# ── The PDF viewer's Save ───────────────────────────────────────────────────
-# Save used to be a download link in the page, which showed the PDF in place
-# of MedSearch's window (26 Sep); the page now hands the bytes to /save_pdf.
+# ── The PDF viewer's Save
+# A download link in the page would show the PDF in place of MedSearch's window.
 
 PDF = b"%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n"
 
@@ -317,11 +310,8 @@ def test_save_needs_the_window_token(client, downloads):
     assert not downloads.exists()
 
 
-# ── PubMed Central PDFs ─────────────────────────────────────────────────────
-# PMC answers every program with a proof-of-work JavaScript page instead of the
-# PDF, so the viewer's server-side fetch never got one: it fell through to the
-# Sci-Hub mirrors for articles that are free, or dropped to the browser. NCBI's
-# open-access dataset on AWS is the route it documents for programs.
+# ── PubMed Central PDFs
+# PMC answers programs with a JavaScript puzzle; NCBI's dataset on AWS does not.
 
 POW_PAGE = b"<html><head><title>Preparing to download ...</title></head><body>POW CHALLENGE</body></html>"
 
@@ -349,8 +339,8 @@ def _fake_pmc(monkeypatch, pmcid, versions, seen, scihub_allowed=False, pdf=b"%P
 
 
 @pytest.mark.parametrize("link", [
-    "https://pmc.ncbi.nlm.nih.gov/articles/PMC7188715/pdf/",     # MedSearch's own PMC link
-    "https://www.ncbi.nlm.nih.gov/pmc/articles/7188715",         # the form Unpaywall returns
+    "https://pmc.ncbi.nlm.nih.gov/articles/PMC7188715/pdf/",
+    "https://www.ncbi.nlm.nih.gov/pmc/articles/7188715",
 ])
 def test_an_open_access_pmc_article_opens_from_the_open_dataset(client, auth, monkeypatch, link):
     A.SESSION["articles"] = [article(doi="10.1/oa", access_kind="open", access_link=link,
@@ -364,8 +354,7 @@ def test_an_open_access_pmc_article_opens_from_the_open_dataset(client, auth, mo
 
 
 def test_an_article_missing_from_the_dataset_takes_the_old_path(client, auth, monkeypatch):
-    """Only PMC's open-access subset is in the dataset. For the rest nothing changes,
-    including the Sci-Hub fallback, which stays by his decision of 23 September."""
+    """Only PMC's open-access subset is in the dataset."""
     link = "https://pmc.ncbi.nlm.nih.gov/articles/PMC7188715/pdf/"
     A.SESSION["articles"] = [article(doi="10.1/oa", access_kind="open", access_link=link)]
     seen = []
@@ -375,8 +364,7 @@ def test_an_article_missing_from_the_dataset_takes_the_old_path(client, auth, mo
 
 
 def test_a_dataset_answer_that_is_not_a_pdf_is_never_served_as_one(client, auth, monkeypatch):
-    """An article listed without a PDF answers with S3's XML error. That must take the
-    old path, not reach the viewer labelled application/pdf."""
+    """An article listed without a PDF answers with S3's XML error."""
     link = "https://pmc.ncbi.nlm.nih.gov/articles/PMC7188715/pdf/"
     A.SESSION["articles"] = [article(doi="10.1/oa", access_kind="open", access_link=link)]
     seen = []
@@ -397,13 +385,9 @@ def test_a_non_pmc_link_never_asks_the_dataset(client, auth, monkeypatch):
     assert r.status_code == 200 and seen == ["https://publisher.example/p.pdf"]
 
 
-# ── One app: the window, the hand-off, and open at login ────────────────────
-# (the menu bar item lives in the same process since 20 Sep; these cover the
-#  parts of that change that are testable without AppKit)
+# ── One app: the window, the hand-off, and open at login
 
 def test_queued_search_is_handed_over_once_and_then_cleared(client, auth):
-    """A second launch POSTs its query here; the running window polls for it.
-    Handing it over twice would run the same search twice."""
     r = client.post("/queue_search", json={"query": "glioma", "source": "pubmed"},
                     headers=auth, base_url=BASE)
     assert r.json["ok"] is True
@@ -423,15 +407,11 @@ def test_queueing_a_search_needs_the_token(client):
 
 
 def test_focus_reports_whether_there_is_a_window_to_show(client, auth, monkeypatch):
-    """The answer is what a second launch uses to decide between raising the
-    window and falling back to the browser."""
     monkeypatch.setattr(A, "_MAIN_WINDOW", None)
     monkeypatch.setattr(A, "_STATUSBAR", None)
     assert client.post("/focus", headers=auth, base_url=BASE).json["ok"] is False
 
 
-# Open at login as a LaunchAgent is the Mac's; Windows' Run key is tested in
-# test_windows.py.
 _launch_agent = pytest.mark.skipif(sys.platform == "win32", reason="the LaunchAgent is macOS's")
 
 
@@ -470,8 +450,7 @@ OPEN_THE_APP = ["/usr/bin/open", "-b", "com.halbarad.medsearch", "--args", "--ba
 
 @_launch_agent
 def test_open_at_login_from_source_starts_the_installed_app_when_there_is_one(tmp_path, monkeypatch):
-    # Started at login, a copy run from source is Python to macOS: its name and
-    # icon in the Dock, and Python's permission for the menu bar.
+    # At login a source run is Python to macOS: its name, icon and menu bar permission.
     agent = tmp_path / "com.halbarad.medsearch.plist"
     monkeypatch.setattr(A, "_LOGIN_AGENT", agent)
     monkeypatch.setattr(A, "_app_bundle_id", lambda: "")
@@ -479,7 +458,7 @@ def test_open_at_login_from_source_starts_the_installed_app_when_there_is_one(tm
     A._set_open_at_login(True)
     item = _login_args(agent)
     assert item["ProgramArguments"] == OPEN_THE_APP and item["RunAtLoad"] is True
-    assert "WorkingDirectory" not in item          # a folder moved later would stop it
+    assert "WorkingDirectory" not in item  # a folder moved later would stop it
 
 
 @_launch_agent
@@ -488,7 +467,7 @@ def test_a_login_item_left_by_a_source_run_is_pointed_at_the_installed_app(tmp_p
     monkeypatch.setattr(A, "_LOGIN_AGENT", agent)
     monkeypatch.setattr(A, "_app_bundle_id", lambda: "")
     monkeypatch.setattr(A, "_installed_mac_app", lambda: False)
-    A._set_open_at_login(True)                      # as a source run wrote it
+    A._set_open_at_login(True)
     monkeypatch.setattr(A, "_installed_mac_app", lambda: True)
     A._repair_login_item()
     assert _login_args(agent)["ProgramArguments"] == OPEN_THE_APP
@@ -501,29 +480,28 @@ def test_the_repair_changes_nothing_else(tmp_path, monkeypatch):
     monkeypatch.setattr(A, "_app_bundle_id", lambda: "")
     monkeypatch.setattr(A, "_installed_mac_app", lambda: True)
     A._repair_login_item()
-    assert not agent.exists()                       # no item: none is made
+    assert not agent.exists()
     agent.write_text("not a plist")
     A._repair_login_item()
-    assert agent.read_text() == "not a plist"       # unreadable: left alone
+    assert agent.read_text() == "not a plist"
     A._set_open_at_login(True)
     before = agent.read_bytes()
     A._repair_login_item()
-    assert agent.read_bytes() == before             # already the app: untouched
+    assert agent.read_bytes() == before
     monkeypatch.setattr(A, "_installed_mac_app", lambda: False)
     agent.unlink()
     A._set_open_at_login(True)
     source_item = agent.read_bytes()
     A._repair_login_item()
-    assert agent.read_bytes() == source_item        # no app installed: the source run stays
+    assert agent.read_bytes() == source_item
     other = source_item.replace(str(A.APP_DIR_PATH / "app.py").encode(), b"/elsewhere/app.py")
     agent.write_bytes(other)
     A._repair_login_item()
-    assert agent.read_bytes() == other              # nor another copy's, with no app to point at
+    assert agent.read_bytes() == other
 
 
 @_launch_agent
 def test_an_installed_apps_own_login_item_is_left_as_it_wrote_it(tmp_path, monkeypatch):
-    # As the installed 2.1 wrote it: the app, and the folder inside the app.
     agent = tmp_path / "com.halbarad.medsearch.plist"
     monkeypatch.setattr(A, "_LOGIN_AGENT", agent)
     monkeypatch.setattr(A, "_app_bundle_id", lambda: "")
@@ -544,7 +522,6 @@ def test_every_start_repairs_the_login_item_before_handing_over():
 
 
 def _installed_app(monkeypatch, exe="/Applications/MedSearch.app/Contents/MacOS/MedSearch"):
-    """This process as the installers' MedSearch: frozen, its own executable."""
     monkeypatch.setattr(A.sys, "frozen", True, raising=False)
     monkeypatch.setattr(A.sys, "executable", exe)
     return exe
@@ -557,7 +534,7 @@ def test_the_installed_app_offers_open_at_login(monkeypatch):
 
 @_launch_agent
 def test_open_at_login_outside_launchservices_starts_the_installed_app_itself(tmp_path, monkeypatch):
-    """The installers' MedSearch has no app.py to hand Python: it is the executable."""
+    """The installed app has no app.py: it is the executable."""
     exe = _installed_app(monkeypatch)
     agent = tmp_path / "com.halbarad.medsearch.plist"
     monkeypatch.setattr(A, "_LOGIN_AGENT", agent)
@@ -569,8 +546,7 @@ def test_open_at_login_outside_launchservices_starts_the_installed_app_itself(tm
 
 
 def test_a_failing_login_item_still_saves_the_settings(client, auth, monkeypatch):
-    """The keys and libraries are already on disk by then, so the page must
-    finish saving: a login item it couldn't write is a warning, not a failure."""
+    """Keys and libraries are already on disk: a failed login item is only a warning."""
     monkeypatch.setattr(A, "_open_at_login_supported", lambda: True)
 
     def boom(_on):
@@ -601,10 +577,9 @@ def test_only_the_installed_app_is_recognised(monkeypatch):
         assert bool(A._app_bundle_id()) is ours
 
 
-# ── API keys live in the Keychain, not in the config file ───────────────────
+# ── API keys live in the Keychain, not in the config file
 
 class _FakeKeychain:
-    """Stands in for secrets_store: the Keychain's behaviour, in a dict."""
     def __init__(self, on=True, items=None):
         self.on, self.items = on, dict(items or {})
     def available(self):
@@ -636,20 +611,19 @@ def test_saving_keeps_the_keys_out_of_the_config_file(tmp_path, monkeypatch):
     A.save_config({**A.DEFAULTS, "anthropic_api_key": "sk-ant-secret",
                    "unpaywall_email": "you@example.com"})
     on_disk = json.loads((tmp_path / "config.json").read_text())
-    assert on_disk["anthropic_api_key"] == ""            # not in the file
-    assert on_disk["unpaywall_email"] == "you@example.com"   # not a secret
+    assert on_disk["anthropic_api_key"] == ""
+    assert on_disk["unpaywall_email"] == "you@example.com"
     assert fake.items["anthropic_api_key"] == "sk-ant-secret"
 
 
 def test_a_key_saved_by_an_older_version_moves_into_the_keychain(tmp_path, monkeypatch):
-    """Upgrading must not lose the key, and must not leave it in the file."""
     fake = _use(monkeypatch, _FakeKeychain())
     cfg_file = tmp_path / "config.json"
     cfg_file.write_text(json.dumps({"anthropic_api_key": "sk-ant-old", "ai_enabled": True}))
     monkeypatch.setattr(A, "CONFIG_DIR", tmp_path)
     monkeypatch.setattr(A, "CONFIG_FILE", cfg_file)
     cfg = A.load_config()
-    assert cfg["anthropic_api_key"] == "sk-ant-old"       # still usable
+    assert cfg["anthropic_api_key"] == "sk-ant-old"
     assert fake.items["anthropic_api_key"] == "sk-ant-old"
     assert json.loads(cfg_file.read_text())["anthropic_api_key"] == ""
 
@@ -664,9 +638,7 @@ def test_the_keychain_is_used_when_the_file_has_nothing(tmp_path, monkeypatch):
 
 
 def test_a_key_in_the_file_replaces_an_older_one_in_the_keychain(tmp_path, monkeypatch):
-    """The case that cost a real key: a version that didn't use the Keychain
-    saved a NEW key to the file while the Keychain still held a revoked one.
-    Storing always blanks the file, so a value in the file is the newer one."""
+    """Storing blanks the file, so a value in the file is the newer one."""
     fake = _use(monkeypatch, _FakeKeychain(items={"anthropic_api_key": "sk-ant-revoked"}))
     cfg_file = tmp_path / "config.json"
     cfg_file.write_text(json.dumps({"anthropic_api_key": "sk-ant-brand-new"}))
@@ -679,7 +651,6 @@ def test_a_key_in_the_file_replaces_an_older_one_in_the_keychain(tmp_path, monke
 
 
 def test_without_a_keychain_the_file_keeps_working(tmp_path, monkeypatch):
-    """Not macOS, or the Keychain refused: MedSearch still has to run."""
     _use(monkeypatch, _FakeKeychain(on=False))
     cfg_file = tmp_path / "config.json"
     monkeypatch.setattr(A, "CONFIG_DIR", tmp_path)
@@ -707,8 +678,7 @@ def test_the_config_file_is_readable_only_by_its_owner(tmp_path, monkeypatch):
 
 
 def test_a_refusing_keychain_never_costs_the_key(tmp_path, monkeypatch):
-    """The Keychain is there but will not store (locked, or no login keychain
-    — which is what a wrong HOME does). The key must stay in the file."""
+    """A locked Keychain, or none (a wrong HOME): the key must stay in the file."""
     class Refusing(_FakeKeychain):
         def set(self, name, value):
             return False
@@ -720,7 +690,7 @@ def test_a_refusing_keychain_never_costs_the_key(tmp_path, monkeypatch):
     assert A.load_config()["anthropic_api_key"] == "sk-ant-keepme"
 
 
-# ── What the AI spends: the meter and the monthly limit ─────────────────────
+# ── What the AI spends: the meter and the monthly limit
 
 def _usage_in(tmp_path, monkeypatch):
     monkeypatch.setattr(A, "CONFIG_DIR", tmp_path)
@@ -759,7 +729,6 @@ def test_a_new_month_starts_from_zero(tmp_path, monkeypatch):
 
 
 def test_the_streamed_answer_is_metered(client, auth, monkeypatch, tmp_path):
-    """The token counts arrive in two different events; both must be picked up."""
     _usage_in(tmp_path, monkeypatch)
     A.CONFIG["anthropic_api_key"] = "sk-test"
     lines = [
@@ -779,7 +748,7 @@ def test_the_limit_stops_the_ai_and_says_so(client, auth, monkeypatch, tmp_path)
     _usage_in(tmp_path, monkeypatch)
     A.CONFIG["anthropic_api_key"] = "sk-test"
     A.CONFIG["ai_monthly_cap"] = 5.0
-    A.record_usage("claude-sonnet-5", "syntheses", 3_000_000, 0)   # $6, over the $5 limit
+    A.record_usage("claude-sonnet-5", "syntheses", 3_000_000, 0)
     assert A.ai_over_cap() is True
 
     attempts = []
@@ -789,9 +758,8 @@ def test_the_limit_stops_the_ai_and_says_so(client, auth, monkeypatch, tmp_path)
     events = [json.loads(c[6:]) for c in
               A.ai_stream({"model": A.MODEL_MAIN, "messages": []}, feature="syntheses")]
     assert events[0]["type"] == "error" and "$5.00" in events[0]["text"]
-    assert events[-1]["type"] == "done"                    # the stream still closes
-    assert A.ai_oneliner("t", "abstract") is None          # the cheap calls stop too
-    # Nothing was sent: the limit has to stop the request, not just its answer.
+    assert events[-1]["type"] == "done"
+    assert A.ai_oneliner("t", "abstract") is None
     assert attempts == []
 
 
@@ -799,14 +767,12 @@ def test_no_limit_means_no_limit(tmp_path, monkeypatch):
     _usage_in(tmp_path, monkeypatch)
     A.CONFIG["ai_monthly_cap"] = 0
     A.CONFIG["ai_cap_on"] = False
-    A.record_usage("claude-sonnet-5", "syntheses", 50_000_000, 0)   # $100
+    A.record_usage("claude-sonnet-5", "syntheses", 50_000_000, 0)
     assert A.ai_over_cap() is False
     assert A.ai_cap() is None
 
 
 def test_a_limit_of_zero_stops_the_ai_before_the_first_call(tmp_path, monkeypatch):
-    # 20 Oct: he set the limit to 0 and still got summaries, because 0 then
-    # meant "no limit". With the switch on, $0 is a limit like any other.
     _usage_in(tmp_path, monkeypatch)
     A.CONFIG["anthropic_api_key"] = "sk-test"
     A.CONFIG["ai_monthly_cap"] = 0
@@ -826,13 +792,13 @@ def test_the_switch_off_means_no_limit_whatever_the_amount(tmp_path, monkeypatch
     _usage_in(tmp_path, monkeypatch)
     A.CONFIG["ai_monthly_cap"] = 5.0
     A.CONFIG["ai_cap_on"] = False
-    A.record_usage("claude-sonnet-5", "syntheses", 3_000_000, 0)   # $6
+    A.record_usage("claude-sonnet-5", "syntheses", 3_000_000, 0)
     assert A.ai_over_cap() is False
-    assert A.ai_cap_amount() == 5.0        # the amount is kept for when it is switched on
+    assert A.ai_cap_amount() == 5.0
 
 
 def test_a_config_from_before_the_switch_keeps_its_reading(tmp_path, monkeypatch):
-    # No ai_cap_on saved: an amount above 0 was a limit, 0 was none.
+    # Without ai_cap_on, an amount above 0 is a limit and 0 is none.
     _usage_in(tmp_path, monkeypatch)
     A.CONFIG["ai_cap_on"] = None
     A.CONFIG["ai_monthly_cap"] = 0
@@ -871,7 +837,7 @@ def test_the_limit_is_saved_from_settings(client, auth):
     assert A.CONFIG["ai_monthly_cap"] == 0.0
 
 
-# ── What a new version changes, and mirrors that learn ─────────────────────
+# ── What a new version changes, and mirrors that learn
 
 CHANGELOG = """# What changed
 
@@ -899,7 +865,6 @@ def test_a_version_with_nothing_written_about_it_invents_nothing():
 
 
 def _published_at(monkeypatch, files, commit="c0ffee"):
-    """GitHub, faked: main is at `commit`, holding `files` ({name: text})."""
     asked = []
 
     def file(name, at):
@@ -916,20 +881,18 @@ def test_the_update_check_reports_what_changed(client, auth, monkeypatch):
     r = client.get("/update/check", headers=auth, base_url=BASE).json
     assert r["update_available"] is True
     assert r["changes"] == ["Keys in the Keychain.", "A monthly limit for the AI."]
-    # Both read at the same commit, so the notes belong to that version.
     assert asked == [("VERSION", "c0ffee"), ("CHANGELOG.md", "c0ffee")]
 
 
 def test_no_changelog_is_fetched_when_there_is_nothing_to_update(client, auth, monkeypatch):
-    """The check runs every time the window comes back: it must not fetch what it
-    cannot use."""
+    """The check runs every time the window comes back."""
     asked = _published_at(monkeypatch, {"VERSION": A.get_local_version()})
     r = client.get("/update/check", headers=auth, base_url=BASE).json
     assert r["update_available"] is False and r["changes"] == []
     assert asked == [("VERSION", "c0ffee")]
 
 
-# What github.com answers to "which commit is each branch at?" (git's smart HTTP).
+# git's smart HTTP: which commit each branch is at.
 MAIN, OTHER = "e31676a5e387e61b52c7dd4b951548cfc4c65d86", "80cba50" + "0" * 33
 REFS = ("001e# service=git-upload-pack\n0000"
         f"0155{MAIN} HEAD\0multi_ack thin-pack side-band symref=HEAD:refs/heads/main\n"
@@ -951,8 +914,7 @@ def _github_answers(monkeypatch, refs, status=200, files=None):
 
 
 def test_the_version_is_read_at_the_commit_main_is_at(monkeypatch):
-    """A file at a commit never changes, so the five-minute cache that hid a new
-    version on main cannot serve a stale one."""
+    """raw files on main are cached for five minutes; a file at a commit never changes."""
     asked = _github_answers(monkeypatch, REFS, files={"VERSION": "9.9\n"})
     commit = A._published_commit()
     assert commit == MAIN
@@ -977,7 +939,6 @@ def test_a_refused_question_falls_back_to_main(monkeypatch):
 
 
 def test_when_github_cannot_be_reached_nothing_else_is_tried(client, auth, monkeypatch):
-    """Offline, a second address would only add a second wait."""
     asked = _github_answers(monkeypatch, None, status=0)
     r = client.get("/update/check", headers=auth, base_url=BASE).json
     assert r["ok"] is False and r["reason"] == "offline"
@@ -1044,8 +1005,6 @@ def _webkit():
 
 @pytest.mark.skipif(not _webkit(), reason="needs macOS WebKit")
 def test_the_update_check_in_a_real_page():
-    """Launch, Later, the window coming back, and Settings ▸ Check for updates,
-    in the real page (tests/webkit/updates_page.py), without a window."""
     r = subprocess.run([sys.executable, "-B", str(ROOT / "tests" / "webkit" / "updates_page.py")],
                        capture_output=True, text=True, timeout=120, cwd=ROOT)
     assert r.returncode == 0, r.stdout[-3000:] + r.stderr[-2000:]
@@ -1081,12 +1040,11 @@ def test_the_order_is_left_alone_when_the_first_mirror_works(monkeypatch):
     monkeypatch.setattr(A, "save_config", lambda cfg: saved.append(cfg))
     A._promote_mirror("https://one.example")
     assert A.CONFIG["scihub_mirrors"] == ["https://one.example", "https://two.example"]
-    assert saved == []          # nothing to write
+    assert saved == []
 
 
 def test_a_stream_the_page_stops_still_counts(tmp_path, monkeypatch):
-    # The sweep, 20 Oct: closing the generator at a yield (the page's Stop)
-    # skipped the recording; the tokens were spent all the same.
+    # Stop closes the generator at a yield: the tokens spent must still be recorded.
     _usage_in(tmp_path, monkeypatch)
     A.CONFIG["anthropic_api_key"] = "sk-test"
     lines = [b'data: {"type":"message_start","message":{"usage":{"input_tokens":1000000}}}\n',
@@ -1098,9 +1056,9 @@ def test_a_stream_the_page_stops_still_counts(tmp_path, monkeypatch):
         def __exit__(self, *a): return False
     monkeypatch.setattr(A, "_ai_open", lambda payload, timeout: Fake())
     gen = A.ai_stream({"model": "claude-sonnet-5", "messages": []}, feature="syntheses")
-    next(gen)                    # the first chunk reaches the page
-    gen.close()                  # then the page stops it
-    assert A.load_usage()["cost"] == pytest.approx(2.0)     # 1M input tokens at $2
+    next(gen)
+    gen.close()
+    assert A.load_usage()["cost"] == pytest.approx(2.0)
 
 
 def test_a_redirect_into_the_local_network_is_refused(monkeypatch):
@@ -1115,10 +1073,9 @@ def test_a_redirect_into_the_local_network_is_refused(monkeypatch):
 
 
 
-# ── Zotero's web API (20 Oct): saving without the desktop app ───────────────
+# ── Zotero's web API: saving without the desktop app
 
 class _ZoteroFake:
-    """api.zotero.org, as far as MedSearch uses it."""
     def __init__(self, write=True):
         self.write, self.posted = write, []
 
@@ -1185,7 +1142,7 @@ def test_appearance_is_kept_told_to_the_windows_and_set_before_the_page_draws(cl
     monkeypatch.setattr(A, "APPEARANCE_HOOK", told.append)
     page = client.get("/", base_url=BASE).get_data(as_text=True)
     assert 'var pref = "system"' in page and 'id="appearanceToggle"' in page
-    assert page.index("dataset.theme") < page.index("/static/css/app.css")    # before the styles paint
+    assert page.index("dataset.theme") < page.index("/static/css/app.css")
     r = client.post("/appearance", json={"appearance": "dark"}, headers=auth, base_url=BASE)
     assert r.json == {"ok": True, "appearance": "dark"} and A.CONFIG["appearance"] == "dark"
     assert told == ["dark"]

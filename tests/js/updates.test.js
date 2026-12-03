@@ -1,8 +1,4 @@
-// When the update check speaks. By itself (at launch, and each time the window
-// comes back) it only ever offers an update, and not one put off today with
-// "Later". Asked from Settings, it always answers.
-//
-//     node --test tests/js/*.test.js      (or just run the pytest suite)
+// When the update check speaks.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { load } from "./load.mjs";

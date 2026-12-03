@@ -1,9 +1,4 @@
-"""The page's own logic is tested in Node (tests/js), and run from here so that
-one `pytest` covers the whole application. Skipped where Node isn't installed;
-those tests can also be run on their own:
-
-    node --test tests/js/*.test.js
-"""
+"""Runs the Node tests (tests/js), so one pytest covers everything."""
 import shutil
 import subprocess
 from pathlib import Path

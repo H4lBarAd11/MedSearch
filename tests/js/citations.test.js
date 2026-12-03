@@ -1,6 +1,4 @@
-// The "Cited by" note in the citation window: where the list came from, and
-// which source failed or could not be asked, so a short list is never taken
-// for a complete one.
+// The "Cited by" note in the citation window.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { load } from "./load.mjs";

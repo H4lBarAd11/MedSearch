@@ -1,13 +1,4 @@
-"""Search by DOI in the real MedSearch page, in WebKit, without a window.
-
-Run by tests/test_doi_search.py in a process of its own, or directly:
-    .venv/bin/python tests/webkit/doi_search_page.py
-
-NO WINDOW, NO DOCK ICON, NO NETWORK. MedSearch's own server runs here on a free
-127.0.0.1 port, with HOME in a temporary folder, the databases and Crossref
-faked, and the page is loaded into a web view that is never put in a window.
-Prints one PASS/FAIL line per check and exits 1 if any failed.
-"""
+"""No window, no network; HOME is temporary."""
 import atexit
 import logging
 import os
@@ -31,12 +22,10 @@ from Foundation import NSRunLoop, NSDate, NSURL, NSURLRequest, NSMakeRect  # noq
 import WebKit                                                       # noqa: E402
 from werkzeug.serving import make_server                            # noqa: E402
 
-NSApplication.sharedApplication().setActivationPolicy_(2)          # no Dock icon
+NSApplication.sharedApplication().setActivationPolicy_(2)  # no Dock icon
 
 import app as A                                                     # noqa: E402
 
-# PubMed has 10.1000/found, and any ordinary search finds one paper; Crossref
-# has 10.1000/crossref and has never heard of 10.1000/typo.
 def pubmed(query, max_r, y_from, y_to, **kw):
     if '"10.1000/found"[AID]' in query or not query.startswith('"'):
         return [A._article(title="Found in PubMed", doi="10.1000/found", source="PubMed",
@@ -61,7 +50,7 @@ A.get_mesh = lambda q: []
 A.enrich_access = lambda arts: arts
 A.http_get = lambda *a, **k: (None, 0)
 A.fetch_json = lambda *a, **k: (None, 0)
-A._published_commit = lambda: None          # GitHub out of reach: no update offer
+A._published_commit = lambda: None
 A.CONFIG["onboarding_seen"] = True
 A.CONFIG["search_sources"] = ["pubmed", "clinicaltrials"]
 
@@ -103,7 +92,6 @@ def until(test, seconds=5.0):
 
 
 def search(query):
-    """Type `query` in the box, press Search, and wait for the search to end."""
     js("if (document.getElementById('failOverlay').classList.contains('open')) closeFail(); 1")
     js(f"document.getElementById('searchInput').value = {query!r};"
        " document.getElementById('searchBtn').click(); 1")
@@ -129,14 +117,13 @@ def check(name, ok):
 
 
 web.loadRequest_(NSURLRequest.requestWithURL_(NSURL.URLWithString_(f"http://127.0.0.1:{PORT}/")))
-# Not document.readyState alone: the blank page before the load is "complete" too.
+# Before the load, the blank page is "complete" too.
 check("the page loads", until(lambda: js("document.readyState === 'complete'"
                                          " && typeof runSearch === 'function'"), 20))
-# Outside a window WebKit never advances an animation, so a dialog would never
-# finish closing: run without them, as the page does under Reduce motion.
+# Outside a window WebKit runs no animation: a dialog would never close.
 js("Element.prototype.animate = null; 1")
 
-# ── One DOI a ticked database has, one only Crossref has ────────────────────
+# ── One DOI a ticked database has, one only Crossref has
 check("a DOI search runs to the end", search("10.1000/found, https://doi.org/10.1000/crossref"))
 check("both papers are shown", js("document.querySelectorAll('.article-card').length") == 2)
 check("the one no database had, in a Crossref group",
@@ -146,7 +133,7 @@ check("ClinicalTrials.gov says it can't be searched by DOI",
 check("which is a note, not a failure: no dialog", not is_open("failOverlay"))
 check("there is no Find more after a DOI search", not js("!!document.getElementById('loadMoreWrap')"))
 
-# ── A DOI nobody knows ──────────────────────────────────────────────────────
+# ── A DOI nobody knows
 search("10.1000/typo")
 check("a DOI nobody knows opens a dialog", until(lambda: is_open("failOverlay")))
 check("titled DOI not found", text("#failTitle") == "DOI not found")
@@ -155,7 +142,7 @@ check("that names it and asks for a typo check",
 check("the empty list asks for the DOI to be checked, not the dates",
       text(".empty-sub") == "Check the DOI for a typo.")
 
-# ── An ordinary search afterwards is ordinary again ─────────────────────────
+# ── An ordinary search afterwards is ordinary again
 search("glioma")
 check("an ordinary search after a DOI search offers Find more",
       js("!!document.getElementById('loadMoreWrap')") and not is_open("failOverlay"))

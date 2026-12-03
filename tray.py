@@ -1,40 +1,18 @@
 # MedSearch — the icon by the Windows clock.
 # Copyright 2026 Riccardo Nevoso. Licensed under the Apache License, Version 2.0.
-"""MedSearch's icon in the Windows notification area: statusbar.py's twin.
-
-THE MAC'S MENU (appmenu.py): quick search, recent searches, the default source,
-Quit. Either mouse button opens it. Its quick search brings the window forward,
-ready to type, rather than a box of its own, so the Mac's "Open MedSearch window"
-would do the same thing twice and is left out (his choice, 30 Sep).
-
-CLOSING THE WINDOW HIDES IT (his choice, 30 Sep, as on the Mac). MedSearch stays
-by the clock, and the taskbar button goes with the window. With the PDF viewer
-or a dialog open in the page, closing closes that instead. Quit in this menu
-quits, and Windows signing out or shutting down is let through: a window that
-refused would hold the shutdown up.
-
-THE APP'S OWN ICON, ALWAYS THERE (his choices, 30 Sep): the sage tile rather
-than a line drawing, and it stays while the window is in front, as Windows apps'
-icons do.
-
-WINFORMS, WHICH pywebview ALREADY RUNS MEDSEARCH'S WINDOWS ON: no new
-dependency, and the menu is Windows' own. Everything
-that touches them runs on pywebview's GUI thread, reached through the main
-window; the page is driven from another thread, because evaluate_js waits on
-the GUI thread for its answer.
-"""
+"""MedSearch's icon by the Windows clock.
+Controls run on pywebview's GUI thread; evaluate_js must not, as it waits on that thread."""
 from __future__ import annotations
 
 import threading
 
 import appmenu
 
-_host = None   # the one Tray; module-level so nothing collects it
+_host = None   # module-level so nothing collects it
 
 
 def menu_model(recents, current):
-    """The menu as data, as statusbar.fill builds it: (label, action, value,
-    checked) for an item, (label, [items]) for a submenu, None for a line."""
+    """Rows: (label, action, value, checked), (label, [items]) for a submenu, None for a line."""
     rows = [("Search MedSearch…", "search", None, False), None]
     recents = list(recents)[:appmenu.RECENTS_SHOWN]
     if recents:
@@ -46,28 +24,26 @@ def menu_model(recents, current):
     return rows
 
 
-# The page's search bar, focused and its words selected, as Ctrl+K does there.
 FOCUS_SEARCH_JS = ("(function () { var q = document.getElementById('searchInput');"
                    " if (!q) return false; q.focus(); q.select(); return true; })()")
 
 
-# How a close was asked for: these must close, whatever the page has open.
+# Refusing these would hold up a shutdown or an update.
 _LET_THROUGH = ("WindowsShutDown", "TaskManagerClosing", "ApplicationExitCall")
 
 
 class Tray:
     def __init__(self, window, *, icon_path, recent_searches, get_source, set_source):
-        self.window = window                    # the pywebview main window
+        self.window = window
         self.icon_path = icon_path
-        self.recent_searches = recent_searches  # () -> [query, ...], newest first
-        self.get_source = get_source            # () -> source key
-        self.save_source = set_source           # (key) -> None
-        self.quitting = False                   # Quit chosen, or Windows ending
+        self.recent_searches = recent_searches
+        self.get_source = get_source
+        self.save_source = set_source
+        self.quitting = False
         self.notify = None
 
-    # ── pywebview's GUI thread ──────────────────────────────────────────────
+    # ── pywebview's GUI thread ──
     def _gui(self, fn):
-        """Run `fn` on the GUI thread, without waiting for it."""
         from System import Action
         form = self.window.native
         if form.InvokeRequired:
@@ -76,7 +52,6 @@ class Tray:
             fn()
 
     def build(self):
-        """The icon and its menu. On the GUI thread."""
         import clr
         clr.AddReference("System.Windows.Forms")
         clr.AddReference("System.Drawing")
@@ -100,7 +75,6 @@ class Tray:
         self.window.native.FormClosing += self._form_closing
 
     def _clicked(self, sender, e):
-        """A left click opens the menu too (a right click does on its own)."""
         if e.Button != self._wf.MouseButtons.Left:
             return
         try:
@@ -145,10 +119,8 @@ class Tray:
         elif action == "quit":
             self.quit()
 
-    # ── the window ──────────────────────────────────────────────────────────
+    # ── window ──
     def show(self):
-        """Bring the window back from wherever it is: hidden by the clock,
-        minimised, or merely behind something else. From any thread."""
         def do():
             form = self.window.native
             if form.WindowState == self._wf.FormWindowState.Minimized:
@@ -171,26 +143,19 @@ class Tray:
         self._gui(lambda: self.window.native.Hide())
 
     def run(self, query, source=None):
-        """Show the window and run the search in it, as the page's own Search does."""
         self.show()
         js = appmenu.search_js(query, source or self.get_source())
         threading.Thread(target=lambda: self.window.evaluate_js(js), daemon=True).start()
 
     def quick_search(self):
-        """The MedSearch window, brought forward with the cursor in its search
-        bar (his choice, 30 Sep). Windows' own box came out narrow and dated at
-        200 %; the window is MedSearch's own look and always fits. The Mac keeps
-        its small box (statusbar.quick_search)."""
+        """Bring the window forward with the cursor in its search bar."""
         self.show()
         threading.Thread(target=lambda: self.window.evaluate_js(FOCUS_SEARCH_JS),
                          daemon=True).start()
 
-    # ── closing the window hides it; quitting still quits ──────────────────
+    # ── closing hides; quitting quits ──
     def closing(self):
-        """pywebview's `closing` handler for the main window: False keeps it
-        open, anything else lets it close. It cannot see why the window is
-        closing, so it only keeps the window; `_form_closing`, which runs right
-        after and does see the reason, decides what happens instead."""
+        """False keeps the window open. The reason is only visible in _form_closing, which runs next."""
         if self.quitting:
             print("  window closed: MedSearch is quitting")
             return True
@@ -201,14 +166,8 @@ class Tray:
             self.hide()
 
     def _form_closing(self, sender, args):
-        """After pywebview's own handler. Windows ending the session, Task
-        Manager, Setup closing MedSearch for an update (all "TaskManagerClosing"
-        or "WindowsShutDown") and Quit are let through; the close button hides
-        the window, once the page has had the chance to close a dialog.
-
-        THE PAGE IS NEVER ASKED ON A QUIT (seen on the release build, 30 Sep):
-        asked while MedSearch was ending, the question reached a .NET already
-        shutting down, and the quit crashed."""
+        """Closing hides the window; Windows ending, Task Manager, Setup and Quit go through.
+        Never ask the page on a quit: .NET is already shutting down and it crashes."""
         reason = str(args.CloseReason)
         if reason in _LET_THROUGH:
             print(f"  close asked by {reason}: MedSearch quits")
@@ -222,15 +181,13 @@ class Tray:
         print("  Quit chosen in the tray menu")
         self.quitting = True
         if self.notify is not None:
-            self.notify.Visible = False          # or a ghost icon stays by the clock
+            self.notify.Visible = False          # or a ghost icon stays
             self.notify.Dispose()
-        self._wf.Application.Exit()              # every window closes; `closing` agrees
+        self._wf.Application.Exit()
 
 
 def install(window, *, background=False, **kwargs):
-    """Put the icon by the clock and make closing the window hide it. Call on
-    the GUI thread, once the window exists. `background` is a start at login:
-    the window is already hidden, so nothing more is needed for it."""
+    """Call on the GUI thread, once the window exists."""
     global _host
     _host = Tray(window, **kwargs)
     _host.build()

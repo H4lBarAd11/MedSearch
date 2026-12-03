@@ -1,18 +1,5 @@
-"""The iOS shell: starts the desktop app's Flask engine inside the app and shows
-its page in the system web view. Nothing of the search engine lives here; app.py,
-templates/ and static/ are copied in from the repository root by the build
-(see pyproject.toml), so a change to the desktop app is a change to this one.
-
-WHAT THE SHELL PROVIDES, as the desktop's pywebview shell does:
-- window.pywebview.api.open_external(url, title): the article and PDF buttons
-  that cannot be shown in the page itself (a paywalled paper, a publisher's
-  viewer, Sci-Hub) open in an SFSafariViewController, the system's in-app
-  browser, which carries the person's Safari sign-ins (the library proxy's
-  among them), reads PDFs, and offers Share for saving them.
-- window.open and any link that would leave the engine's own pages: the same.
-- page_ready: ends the app's own splash (Splash below).
-- The Keychain comes through secrets_store → secitem (Security.framework).
-"""
+"""The iOS shell: runs the desktop app's Flask engine in the app and shows its page.
+The build copies in app.py, templates/ and static/ (pyproject.toml)."""
 
 from __future__ import annotations
 
@@ -29,28 +16,22 @@ from pathlib import Path
 import toga
 from toga.style.pack import COLUMN, Pack
 
-# The bridge between the page and this shell: a WKScriptMessageHandler, which
-# WebKit calls on the main thread with the object the page posted.
+# WebKit calls the message handler on the main thread.
 from rubicon.objc import SEL, Block, NSObject, ObjCClass, objc_method, py_from_ns
 from rubicon.objc.runtime import load_library
 from rubicon.objc.types import CGRectMake
 
-_SHELL = None   # the running MedSearch app, for the Objective-C handler
+_SHELL = None   # for the Objective-C handler
 
 
 def _engine_dir() -> Path:
-    """The folder the build put app.py, templates/ and static/ in: the parent of
-    this package."""
+    """Where the build put app.py, templates/ and static/."""
     return Path(__file__).resolve().parent.parent
 
 
 def _no_reverse_lookup():
-    """The standard library's HTTP server names itself with a reverse lookup
-    of the address it binds (socket.getfqdn in HTTPServer.server_bind): the
-    one name resolution the Python side makes at launch (MEDSEARCH_SELFTEST=
-    net, 19 Oct). The name is never used; the lookup goes through the system
-    resolver, which on a phone is what asks for the local network. The server
-    is told its name instead."""
+    """HTTPServer looks up its own host name, which on a phone asks for the local network.
+    The name is never used, so it is given one instead."""
     import http.server
     import socketserver
 
@@ -71,15 +52,7 @@ def _free_port() -> int:
 
 
 class EngineServer:
-    """The engine's HTTP server, which the shell can start again.
-
-    iOS closes the listening socket of an app it suspends (his phone, 20 Oct:
-    after a visit to Safari for the Zotero key, every search said "Load
-    failed": the page could no longer reach its own server). So the server is
-    an object the shell holds, and each time the app becomes active it is
-    asked /ping; when it does not answer it is closed and served again, on
-    the same port when the system lets it go, else on a new one (the page is
-    then loaded again from there)."""
+    """The engine's server, which can be started again: iOS closes a suspended app's listening socket."""
 
     def __init__(self, app, port: int):
         self.app, self.port, self.srv = app, port, None
@@ -91,11 +64,10 @@ class EngineServer:
                          daemon=True).start()
 
     def restart(self) -> bool:
-        """Serve again; True when the port had to change."""
+        """True when the port had to change."""
         old, self.srv = self.srv, None
         if old is not None:
-            # shutdown() waits for the serving loop, which a dead socket may
-            # have left stuck: two seconds, then on regardless.
+            # A dead socket may leave shutdown() stuck.
             t = threading.Thread(target=old.shutdown, daemon=True)
             t.start()
             t.join(2.0)
@@ -107,29 +79,25 @@ class EngineServer:
             self.start()
             return False
         except (OSError, SystemExit):
-            # A port still held: werkzeug says so and calls sys.exit, which
-            # would end this thread without a word. A new port, then.
+            # werkzeug calls sys.exit when the port is held, which would end this thread silently.
             self.port = _free_port()
             self.start()
             return True
 
 
 def start_engine() -> tuple[EngineServer, str]:
-    """Import the engine and serve it on a free local port, in a thread.
-    Returns the server and the per-launch request token."""
-    # OpenSSL reads SSL_CERT_FILE when it builds its default verify paths, so
-    # the engine's unchanged ssl.create_default_context() finds Mozilla's roots.
+    """(server, per-launch request token)."""
+    # OpenSSL reads SSL_CERT_FILE for its default roots; iOS Python has none.
     try:
         import certifi
         os.environ.setdefault("SSL_CERT_FILE", certifi.where())
-    except Exception as e:  # the sources then "don't respond"; say so in the log
+    except Exception as e:
         print(f"MedSearch iOS: no certifi ({e})")
 
     sys.path.insert(0, str(_engine_dir()))
     _self_test()
     _no_reverse_lookup()
-    import app as engine  # the desktop engine; its __main__ block does not run
-    # Exports and saved PDFs go to the folder picked in Files (exports.py).
+    import app as engine
     try:
         from medsearch import exports
         engine.EXPORTS_FOLDER = exports.opener(engine.CONFIG_DIR)
@@ -143,12 +111,7 @@ def start_engine() -> tuple[EngineServer, str]:
 
 
 def _net_trace():
-    """MEDSEARCH_SELFTEST=net: every name lookup and every socket the Python
-    side opens, with the line that asked for it, appended to nettrace.txt
-    beside selftest.txt. For the question of what makes iOS ask for the
-    local network (his phone, 19 Oct): the page is served on 127.0.0.1,
-    which is exempt, so whatever asks is something else. A check, not a
-    feature."""
+    """MEDSEARCH_SELFTEST=net: logs each name lookup and socket to nettrace.txt."""
     if os.environ.get("MEDSEARCH_SELFTEST") != "net":
         return
     import socket
@@ -187,10 +150,7 @@ def _net_trace():
 
 
 def _self_test():
-    """MEDSEARCH_SELFTEST=keychain: a round trip through the Keychain before
-    the engine starts, its result in Library/Application Support/MedSearch/
-    selftest.txt (the engine's own folder on iOS), where the Mac can read it
-    from a simulator's container. A check, not a feature."""
+    """MEDSEARCH_SELFTEST=keychain: a Keychain round trip, result in selftest.txt."""
     _net_trace()
     if os.environ.get("MEDSEARCH_SELFTEST") != "keychain":
         return
@@ -213,7 +173,7 @@ def _self_test():
 
 
 def wait_until_up(port: int, timeout: float = 15.0) -> bool:
-    """/ping needs no token; true once the engine answers it."""
+    """/ping needs no token."""
     deadline = time.time() + timeout
     while time.time() < deadline:
         try:
@@ -226,9 +186,7 @@ def wait_until_up(port: int, timeout: float = 15.0) -> bool:
 
 
 def _opening_query() -> str:
-    """A search to open on, as the desktop's --query: MEDSEARCH_QUERY (and
-    MEDSEARCH_SOURCE) in the app's environment. The simulator passes them as
-    SIMCTL_CHILD_MEDSEARCH_QUERY=... briefcase run iOS."""
+    """MEDSEARCH_QUERY and MEDSEARCH_SOURCE; on a simulator, with a SIMCTL_CHILD_ prefix."""
     q = os.environ.get("MEDSEARCH_QUERY", "").strip()
     if not q:
         return ""
@@ -236,10 +194,7 @@ def _opening_query() -> str:
         {"q": q, "src": os.environ.get("MEDSEARCH_SOURCE", "").strip()})
 
 
-# What the page sees as window.pywebview, installed before any of its own
-# script runs (WKUserScriptInjectionTimeAtDocumentStart), so app.js finds the
-# API where the desktop's shell puts it and never falls back to window.open,
-# which a web view without a delegate ignores.
+# Must run at document start, or app.js falls back to window.open, which a web view ignores.
 _PAGE_BRIDGE_JS = """
 (function () {
   var post = function (m) {
@@ -381,15 +336,9 @@ _PAGE_BRIDGE_JS = """
 
 
 class Splash:
-    """The icon's drawing on the interface's ground, over the window from the
-    moment it exists until the page says it is ready (page_ready through the
-    bridge), then faded off: the Mac's splash (splash.py), minus the pen.
-    The launch screen before it is the same ground, so the drawing simply
-    appears on it once Python is up. Drawn by the app itself because what the
-    system makes of a launch screen's image varies by device and version
-    (patch_xcode.py tells the story); the ground is all it is asked for."""
+    """Drawn by the app: a launch screen's image varies by device and iOS version."""
 
-    SIDE = 320                       # points; the drawing fills about 180
+    SIDE = 320                       # points
 
     def __init__(self, window):
         UIView = ObjCClass("UIView")
@@ -398,10 +347,7 @@ class Splash:
         UIColor = ObjCClass("UIColor")
         self.view = UIView.alloc().initWithFrame(window.bounds)
         self.view.autoresizingMask = 2 | 16                     # width, height
-        # The page's ground (app.css --bg), light or dark as the phone is:
-        # the launch screen before it takes the same two from the asset
-        # catalogue (LaunchGround, patch_xcode.py), so the drawing appears
-        # on the ground already there (dark mode: his ask, 19 Oct).
+        # app.css --bg, the same two colours as the launch screen's.
         dark = window.traitCollection.userInterfaceStyle == 2
         rgb = (0x1B, 0x1A, 0x17) if dark else (0xF9, 0xF8, 0xEF)
         self.view.backgroundColor = UIColor.colorWithRed_green_blue_alpha_(
@@ -420,7 +366,6 @@ class Splash:
         self.ended = False
 
     def end(self, loop):
-        """Fade off over the page, then leave the window."""
         if self.ended:
             return
         self.ended = True
@@ -438,8 +383,6 @@ class Splash:
 
 
 class LifecycleObserver(NSObject):
-    """Each time the app becomes active: is the engine still there?"""
-
     @objc_method
     def becameActive_(self, note) -> None:
         if _SHELL is not None:
@@ -469,7 +412,7 @@ class MedSearchBridge(NSObject):
             _SHELL.page_state(body.get("state") or {})
         elif cmd == "ready":
             _SHELL.page_is_ready()
-        elif cmd == "log":          # a line from the page into the run log (checks)
+        elif cmd == "log":
             print(f"page: {body.get('text', '')}")
         elif cmd == "alert":
             _SHELL.show_alert(str(body.get("title", "")), str(body.get("text", "")))
@@ -490,27 +433,20 @@ class MedSearch(toga.App):
         global _SHELL
         _SHELL = self
         self.origin = ""
-        # MEDSEARCH_SELFTEST=hold: the launch screen stays ten seconds, long
-        # enough for `devicectl device capture screenshot` to see it (a phone
-        # shows it for well under a second). A check, not a feature.
+        # MEDSEARCH_SELFTEST=hold: ten seconds of launch screen, for a screenshot.
         if os.environ.get("MEDSEARCH_SELFTEST") == "hold":
             time.sleep(10)
 
         self.web = toga.WebView(style=Pack(flex=1))
         box = toga.Box(children=[self.web], style=Pack(direction=COLUMN))
-        # A plain Window, not a MainWindow: the MainWindow puts a navigation
-        # bar with the app's name above the page, and the page has its own
-        # chrome. The page then takes the whole screen, status bar included,
-        # and lays itself out with the safe-area insets (viewport-fit=cover).
+        # Not a MainWindow: that adds a navigation bar.
         self.main_window = toga.Window(title=self.formal_name)
         self.main_window.content = box
         self.main_window.show()
         self._take_the_whole_screen()
         self._follow_appearance()
         self._install_page_bridge()
-        # The page scrolls its results inside itself, as on the desktop; the
-        # web view's own scroller only let a finger drag the whole page
-        # under an open screen (his phone, 19 Oct). Off, and no bounce.
+        # The page scrolls inside itself; this scroller would drag the whole page.
         try:
             sv = self.web._impl.native.scrollView
             sv.scrollEnabled = False
@@ -518,7 +454,7 @@ class MedSearch(toga.App):
         except Exception as e:
             print(f"MedSearch iOS: the web view's scroller stays ({e})")
         self.chrome = None
-        self._alert_blocks = {}       # question id -> (blocks, alert), until answered
+        self._alert_blocks = {}       # question id -> (blocks, alert)
         try:
             from medsearch.chrome import NativeChrome
             native = self.main_window._impl.native
@@ -531,8 +467,7 @@ class MedSearch(toga.App):
         self.splash = None
         try:
             self.splash = Splash(self.main_window._impl.native)
-            # Whatever the page does, the splash leaves: an engine that fails
-            # shows its message underneath.
+            # The splash leaves even if the page never reports, so an error under it shows.
             self.loop.call_later(15, self.page_is_ready)
         except Exception as e:
             print(f"MedSearch iOS: no splash ({e})")
@@ -548,9 +483,7 @@ class MedSearch(toga.App):
             return
         self.origin = f"http://127.0.0.1:{port}"
         self._watch_lifecycle()
-        # MEDSEARCH_SELFTEST=restart: the server is closed and its port held
-        # by another socket, as iOS leaves it after a suspension, then the
-        # return is played; the log says whether the engine came back.
+        # MEDSEARCH_SELFTEST=restart: a closed server and a held port, as after a suspension.
         if os.environ.get("MEDSEARCH_SELFTEST") == "restart":
             def drop():
                 time.sleep(12)
@@ -565,10 +498,7 @@ class MedSearch(toga.App):
                 self.loop.call_soon_threadsafe(self.check_engine)
             threading.Thread(target=drop, daemon=True).start()
 
-        # MEDSEARCH_SELFTEST=keyboard: the web view's content is offset 44 pt
-        # and the keyboard's going announced; the log says whether it was put
-        # back. A check of the handler only: a simulator (typing on the Mac's
-        # keyboard) never shows the phone's shifted page itself.
+        # MEDSEARCH_SELFTEST=keyboard: tests the handler only; a simulator never shows the shifted page.
         if os.environ.get("MEDSEARCH_SELFTEST") == "keyboard":
             def lift() -> None:
                 from rubicon.objc.types import CGPoint
@@ -595,9 +525,7 @@ class MedSearch(toga.App):
                                        "Close MedSearch and open it again.")
             self.loop.call_soon_threadsafe(show)
 
-            # MEDSEARCH_SELFTEST_JS: script run in the page once it is up, as
-            # a tap would (a simulator cannot be tapped from the terminal), so
-            # a screenshot can show a panel, a dialog or the in-app browser.
+            # MEDSEARCH_SELFTEST_JS: script run in the page once it is up.
             js = os.environ.get("MEDSEARCH_SELFTEST_JS", "")
             if up and js:
                 time.sleep(10)
@@ -605,7 +533,7 @@ class MedSearch(toga.App):
 
         threading.Thread(target=open_when_ready, daemon=True).start()
 
-    # ── The page's bridge ──────────────────────────────────────────────────
+    # ── page bridge ──
     def _install_page_bridge(self):
         try:
             WKUserScript = ObjCClass("WKUserScript")
@@ -625,14 +553,11 @@ class MedSearch(toga.App):
             print(f"MedSearch iOS: script to the page failed ({e})")
 
     def page_is_ready(self):
-        """The page has drawn itself (page_ready through the bridge): the
-        splash fades off it."""
         if self.splash is not None:
             self.splash.end(self.loop)
         if self.chrome is not None:
-            self.chrome.tell_page_insets()      # the page is new: it hears the bars' edges again
-        # Where the page sits (a check for the run log): the web view's frame
-        # and the window's safe areas are what its env() insets should match.
+            self.chrome.tell_page_insets()      # a new page has not heard them
+        # For the log: should match the page's env() insets.
         try:
             f = self.web._impl.native.frame
             w = self.main_window._impl.native
@@ -643,7 +568,6 @@ class MedSearch(toga.App):
             pass
 
     def page_state(self, state: dict):
-        """What the page reports; the native chrome mirrors it."""
         if self.chrome is None:
             return
         try:
@@ -658,8 +582,7 @@ class MedSearch(toga.App):
             print(f"MedSearch iOS: chrome state failed ({e})")
 
     def _log_presented(self):
-        """Diagnostics (21 Oct, a dimmed screen on his phone): what is
-        presented over the page, if anything."""
+        """Logs what is presented over the page."""
         try:
             root = self.main_window._impl.native.rootViewController
             p = root.presentedViewController
@@ -674,8 +597,7 @@ class MedSearch(toga.App):
             print(f"MedSearch iOS: presented check failed ({e})")
 
     def open_in_browser(self, url: str, title: str):
-        """The system's in-app browser (SFSafariViewController), presented over
-        the page. Only http(s) can be shown there; anything else is dropped."""
+        """SFSafariViewController shows only http(s)."""
         if not url.lower().startswith(("http://", "https://")):
             print(f"MedSearch iOS: not a web address, not opened: {url[:80]}")
             return
@@ -696,8 +618,7 @@ class MedSearch(toga.App):
             print(f"MedSearch iOS: the in-app browser did not open ({e})")
 
     def check_engine(self):
-        """Ask the engine for /ping, off the main thread; serve it again when
-        it does not answer (EngineServer)."""
+        """Off the main thread; serves again if /ping does not answer."""
         server = getattr(self, "engine_server", None)
         if server is None or not self.origin:
             return
@@ -735,9 +656,6 @@ class MedSearch(toga.App):
             print(f"MedSearch iOS: the engine is not checked on return ({e})")
 
     def _apply_appearance(self, value: str) -> None:
-        """Settings › Appearance for the native parts (the glass bars, the X,
-        the toasts, the alerts, the splash): the window's own light or dark,
-        or the system's."""
         style = {"light": 1, "dark": 2}.get(value, 0)        # UIUserInterfaceStyle; 0 follows the system
         try:
             self.main_window._impl.native.overrideUserInterfaceStyle = style
@@ -745,8 +663,7 @@ class MedSearch(toga.App):
             print(f"MedSearch iOS: appearance not applied ({e})")
 
     def _follow_appearance(self):
-        """At launch, before the splash: the choice read straight from the
-        engine's config file (the engine isn't running yet)."""
+        """Read from the config file: the engine is not running yet."""
         try:
             path = Path.home() / "Library" / "Application Support" / "MedSearch" / "config.json"
             value = json.loads(path.read_text()).get("appearance", "system")
@@ -755,18 +672,12 @@ class MedSearch(toga.App):
         self._apply_appearance(value)
 
     def _hear_appearance(self):
-        """Once the engine runs: Settings › Appearance changes reach the
-        window (the engine calls this from its request thread)."""
+        """The engine calls this hook from its request thread."""
         import app as engine
         engine.APPEARANCE_HOOK = lambda value: self.loop.call_soon_threadsafe(self._apply_appearance, value)
 
     def page_back_in_place(self):
-        """The keyboard has gone: the web view's content back to the top. To
-        keep a field in sight above the keyboard, iOS moves the web view's
-        content up (its scroller off or not) and leaves it there when the
-        keyboard goes, so the page sat higher than the native bars it lays out
-        against: the status line inside the search pill after a key was
-        pasted in Settings (his phone, 20 and 21 Oct)."""
+        """iOS moves the web view's content up for the keyboard and may leave it there."""
         try:
             from rubicon.objc.types import CGPoint
             sv = self.web._impl.native.scrollView
@@ -776,13 +687,11 @@ class MedSearch(toga.App):
                 sv.setContentOffset_animated_(CGPoint(0, 0), True)
         except Exception as e:
             print(f"MedSearch iOS: the page was not put back after the keyboard ({e})")
-        # And the page's own viewport: WebKit can leave the visible part of the
-        # page offset from the one fixed elements hang on, scrollY or not.
+        # WebKit can leave the visible part offset from fixed elements.
         self._run_js("window.scrollTo(0, 0)")
 
     def _show_failure(self, title: str, detail: str):
-        """The engine is not there: say so on a page the native bars and the
-        splash do not cover (the sweep, 20 Oct: they hid it)."""
+        """An error page, with the native bars and splash out of its way."""
         import html
         if self.splash is not None:
             self.splash.end(self.loop)
@@ -794,7 +703,7 @@ class MedSearch(toga.App):
             '<body style="font-family:-apple-system,sans-serif;padding:calc(env(safe-area-inset-top) + 24px) 20px 24px">'
             f"<h2>{html.escape(title)}</h2><pre style=\"white-space:pre-wrap\">{html.escape(detail)}</pre></body>")
 
-    # ── The system's alert and share sheet ─────────────────────────────────
+    # ── alert and share sheet ──
     def _top_controller(self):
         top = self.main_window._impl.native.rootViewController
         while top.presentedViewController is not None:
@@ -802,8 +711,7 @@ class MedSearch(toga.App):
         return top
 
     def show_alert(self, title: str, text: str):
-        """An error, as the system's alert: Liquid Glass on iOS 26 and later.
-        If it cannot be shown, the page's own dialog says it instead."""
+        """Falls back to the page's own dialog."""
         try:
             UIAlertController = ObjCClass("UIAlertController")
             UIAlertAction = ObjCClass("UIAlertAction")
@@ -816,7 +724,6 @@ class MedSearch(toga.App):
             self._run_js(f"_pageFail({json.dumps(text)}, {json.dumps(title)})")
 
     def show_toast(self, text: str, kind: str, screen: bool = False):
-        """A notice, as the chrome's glass capsule; the page's own without it."""
         if self.chrome is not None:
             try:
                 self.chrome.show_toast(text, kind, self.loop.call_later, screen)
@@ -826,9 +733,7 @@ class MedSearch(toga.App):
         self._run_js(f"_pageToast({json.dumps(text)}, {json.dumps(kind)})")
 
     def show_ask(self, body: dict):
-        """A question (a confirmation, or a line to type), as the system's
-        alert. The answer goes back to the page: the text or true for OK,
-        null for Cancel — what the page's own dialog would have given."""
+        """Answers the page with the text or true for OK, null for Cancel."""
         try:
             qid = int(body.get("id", 0))
         except Exception:
@@ -864,8 +769,7 @@ class MedSearch(toga.App):
                 else:
                     answer(True)
 
-            # The blocks live until their answer: UIKit holds them, and
-            # Python must too, or the callables behind them could go.
+            # rubicon: keep the blocks alive until answered, or their callables can go.
             blocks = (Block(on_cancel, None, objc_id), Block(on_ok, None, objc_id))
             self._alert_blocks[qid] = (blocks, alert)
             cancel = UIAlertAction.actionWithTitle_style_handler_("Cancel", 1, blocks[0])     # 1: cancel
@@ -883,10 +787,7 @@ class MedSearch(toga.App):
             self._run_js(f"_pageAsk({json.dumps(o)}).then(function (v) {{ window.__msAnswer({qid}, v); }})")
 
     def show_choice(self, body: dict):
-        """A few choices as the system's action sheet (Liquid Glass on iOS 26),
-        the page's own menu replaced (his ask, 21 Oct). The answer is the
-        index chosen, null for Cancel, undefined when the sheet could not show
-        (the page then opens its own menu)."""
+        """Answers the chosen index, null for Cancel, undefined if the sheet could not show."""
         try:
             qid = int(body.get("id", 0))
         except Exception:
@@ -919,7 +820,7 @@ class MedSearch(toga.App):
             for i, label in enumerate(options):
                 sheet.addAction_(UIAlertAction.actionWithTitle_style_handler_(label, 0, blocks[i]))
             sheet.addAction_(UIAlertAction.actionWithTitle_style_handler_("Cancel", 1, blocks[-1]))
-            # On an iPad the sheet is a popover: it points at the page's button.
+            # On an iPad the sheet is a popover and needs an anchor.
             pop = sheet.popoverPresentationController
             if pop is not None:
                 window = self.main_window._impl.native
@@ -938,13 +839,11 @@ class MedSearch(toga.App):
             self._run_js(f"window.__msAnswer && window.__msAnswer({qid}, undefined)")
 
     def pick_export_folder(self, qid: int):
-        """The system's folder picker, once: the folder chosen (Downloads, for
-        him) is where exports and saved PDFs go from then on (exports.py)."""
+        """The picked folder is where exports and saved PDFs go from then on."""
         from medsearch import exports
 
         def picked(url):
-            # The answer: the folder's name once it is kept (Settings shows
-            # it), false when cancelled or not kept.
+            # The folder's name once kept, else false.
             ok = False
             print(f"MedSearch iOS: folder picker answered: {url.path if url is not None else 'cancelled'}")
             if url is not None:
@@ -969,10 +868,7 @@ class MedSearch(toga.App):
         return engine.CONFIG_DIR
 
     def share(self, url: str, title: str):
-        """The system's share sheet with one web address: the Zotero app's
-        "Save to Zotero" is there when it is installed. The link alone: an
-        extension is offered only for what it accepts, and Zotero's takes a
-        web address, not text beside it."""
+        """The link alone: Zotero's extension is not offered when text comes with it."""
         if not url.lower().startswith(("http://", "https://")):
             return
         try:
@@ -984,8 +880,7 @@ class MedSearch(toga.App):
                 return
             sheet = UIActivityViewController.alloc().initWithActivityItems_applicationActivities_(
                 NSArray.arrayWithObject_(nsurl), None)
-            # On an iPad the sheet is a popover and must say where it points
-            # (without, presenting it raises): the middle of the window.
+            # On an iPad the sheet is a popover: with no anchor, presenting it raises.
             pop = sheet.popoverPresentationController
             if pop is not None:
                 window = self.main_window._impl.native
@@ -999,10 +894,7 @@ class MedSearch(toga.App):
             self._run_js("_pageFail('Sharing did not open.', \"Couldn't do that\")")
 
     def _take_the_whole_screen(self):
-        """Toga keeps its content under the status bar; this app's page wants
-        the screen edge to edge and handles the inset itself. Toga's window
-        recomputes the inset on every native layout, so the handler is
-        replaced rather than the value."""
+        """Toga recomputes the top inset on every layout, so its handler is replaced."""
         impl = self.main_window._impl
         try:
             def content_native_layout(container, _impl=impl, _app=self):
@@ -1013,21 +905,16 @@ class MedSearch(toga.App):
                         _app.chrome.layout()
                     except Exception as e:
                         print(f"MedSearch iOS: chrome layout failed ({e})")
-            # The container holds its own reference to the handler, taken when
-            # it was made: that is the one to replace.
+            # The container keeps its own reference to the handler.
             impl.container.on_native_layout = content_native_layout
             impl.content_native_layout = content_native_layout
             impl.container.top_inset = 0
-        except Exception as e:  # a Toga without this shape: the inset stays
+        except Exception as e:
             print(f"MedSearch iOS: status bar inset left to Toga ({e})")
 
 
 class _Tee:
-    """The app's own messages, also into a file in its container
-    (Library/Application Support/MedSearch/shell.log): on a phone they go only
-    to the system log, which a Mac reads only through Console, and
-    `devicectl device copy from` can fetch a file (21 Oct). Kept small:
-    started afresh at each launch once over 512 KB."""
+    """Also writes the app's messages to shell.log, started afresh at launch once over 512 KB."""
 
     def __init__(self, stream, path):
         self.stream, self.path = stream, path

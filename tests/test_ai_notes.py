@@ -1,4 +1,3 @@
-"""Everything the AI writes says so, on screen and in an exported file."""
 from pathlib import Path
 
 import app as A
@@ -14,7 +13,7 @@ def _exported(tmp_path, arts, synthesis=""):
 def test_an_exported_summary_says_ai_wrote_it(tmp_path):
     text = _exported(tmp_path, [article(oneliner="It works.")])
     assert "**AI summary:** _It works._" in text
-    assert "Written by AI" in text.split("## 1.")[0]       # said before the first one
+    assert "Written by AI" in text.split("## 1.")[0]
 
 
 def test_an_exported_synthesis_says_ai_wrote_it(tmp_path):

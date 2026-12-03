@@ -2,14 +2,11 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<!-- viewport-fit=cover: the page reaches under the status bar and the home
-     indicator on a phone, and lays its bars out with env(safe-area-inset-*). -->
+<!-- viewport-fit=cover: the page reaches under the status bar and home indicator. -->
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>MedSearch</title>
 <script>
-  // LIGHT, DARK OR THE SYSTEM'S (Settings › Appearance, 21 Oct): data-theme
-  // on <html>, set before anything is drawn. While it says System it follows
-  // the system's own switch as that changes; setAppearance (app.js) changes it.
+  // Set before anything is drawn, so the page never flashes the wrong theme.
   (function () {
     var pref = {{ appearance | tojson }}, night = window.matchMedia('(prefers-color-scheme: dark)');
     function apply() {
@@ -22,11 +19,9 @@
 </script>
 <link rel="stylesheet" href="/static/css/app.css?v={{ asset_v }}">
 <link rel="stylesheet" href="/static/css/touch.css?v={{ asset_v }}">
-<!-- PDF.js ships with the app (static/vendor/pdfjs), so the viewer works
-     offline and on hospital networks that block CDNs. -->
+<!-- Shipped with the app: works offline and where networks block CDNs. -->
 <script src="/static/vendor/pdfjs/pdf.min.js"></script>
 <script>
-  // Everything the server tells the page at render time, in one place.
   window.MS = {
     token:              {{ token | tojson }},
     appVersion:         {{ app_version | tojson }},
@@ -56,10 +51,7 @@
 </head>
 <body>
 
-<!-- ── Icons ─────────────────────────────────────────────────────────────
-     Drawn line icons (his choice over colour emoji): 24-unit grid, 1.6
-     stroke, round joins, drawn in currentColor so they take the text colour
-     of whatever holds them and follow light/dark on their own. -->
+<!-- ── Icons: 24-unit grid, 1.6 stroke, currentColor ── -->
 <svg xmlns="http://www.w3.org/2000/svg" style="display:none" aria-hidden="true">
   <symbol id="i-home" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 11 12 4l8.5 7"/><path d="M6 9.5V20h12V9.5"/><path d="M10 20v-5h4v5"/></g></symbol>
   <symbol id="i-sources" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3.5 8.5 4.5-8.5 4.5L3.5 8z"/><path d="m3.5 12 8.5 4.5 8.5-4.5"/><path d="m3.5 16 8.5 4.5 8.5-4.5"/></g></symbol>
@@ -92,13 +84,13 @@
 
 <main class="main">
 
-    <!-- Status: one quiet line under the top bar -->
+    <!-- ── Status line ── -->
     <div class="status-hud" role="status" aria-live="polite">
       <span class="status-dot" id="statusDot"></span>
       <span id="statusText">Ready — choose sources and enter a query</span>
     </div>
 
-    <!-- Results: the whole window, in a readable centred column -->
+    <!-- ── Results ── -->
     <div class="results-scroll" id="resultsScroll">
     <div class="results-area" id="resultsArea">
       <div class="empty-state" id="emptyState">
@@ -109,7 +101,7 @@
     </div>
     </div>
 
-    <!-- Synthesis panel -->
+    <!-- ── Synthesis panel ── -->
     <div class="synthesis-panel" id="synthesisPanel">
       <div class="synthesis-header">
         <span class="synthesis-title"><svg class="ico" aria-hidden="true"><use href="#i-sparkle"/></svg> AI Research Synthesis</span>
@@ -124,10 +116,7 @@
 
   </main>
 
-<!-- ── Top bar: the search itself ─────────────────────────────────────
-     His layout: the question at the top, everything else in the dock at
-     the bottom. What will be searched sits beside the Search button, so it
-     is never searched blind. -->
+<!-- ── Top bar ── -->
 <header class="topbar" id="topbar">
   <div class="search-input-wrap">
     <svg class="search-icon ico" aria-hidden="true"><use href="#i-search"/></svg>
@@ -135,7 +124,6 @@
            placeholder="e.g. cognitive mapping awake surgery…"
            onkeydown="if(event.key==='Enter') runSearch()">
   </div>
-  <!-- The author and institution the search is narrowed to (Options), one chip each. -->
   <div class="people-chips" id="peopleChips"></div>
   <div class="people-chips" id="languageChip"></div>
   <button class="sources-chip" type="button" id="dockSources" aria-haspopup="dialog" aria-expanded="false"
@@ -146,18 +134,13 @@
   <button class="search-btn" id="searchBtn" onclick="runSearch()">Search</button>
 </header>
 
-<!-- On a phone the sources chip leaves the search pill for a pill of its own
-     above the dock (his choice, 19 Oct); app.js moves it here and back. -->
+<!-- On a phone app.js moves the sources chip here. -->
 <div class="phone-sources-host" id="phoneSourcesHost" hidden></div>
 
-<!-- Under the iOS app's own bars the page's top bar is hidden, and with it the
-     author, institution and language chips: app.js moves them here, under the
-     status line, so a narrowed search always says so (the sweep, 20 Oct). -->
+<!-- Under the iOS app's bars app.js moves the filter chips here: the top bar is hidden. -->
 <div class="native-filter-host" id="nativeFilterHost" hidden></div>
 
-<!-- ── The dock ─────────────────────────────────────────────────────────
-     Everything that used to live in the sidebar, in one floating bar at
-     the bottom. Labels under the icons: these users read words, not glyphs. -->
+<!-- ── The dock ── -->
 <nav class="dock" id="dock" aria-label="MedSearch">
   <button class="dock-btn" type="button" onclick="closePanels(); resetToHome()" title="Home — clear the results">
     <svg class="ico" aria-hidden="true"><use href="#i-home"/></svg><span class="dock-label">Home</span>
@@ -193,7 +176,7 @@
   </button>
 </nav>
 
-<!-- ── Dock panels: each rises from the button that opened it ─────────── -->
+<!-- ── Dock panels ── -->
 <div class="dock-panel" id="panelSources" role="dialog" aria-label="Databases" hidden>
   <div class="panel-title">Databases</div>
   <div class="db-list" id="dbList">
@@ -409,8 +392,7 @@
   <div class="natl-guideline-hint" id="natlGuidelineHint"></div>
 </div>
 
-<!-- ── The AI tab: the switch and the monthly limit (his ask, 20 Oct:
-     its own tab in the bottom bar, with both). Each change saves itself. -->
+<!-- ── AI tab: each change saves itself ── -->
 <div class="dock-panel" id="panelAI" role="dialog" aria-label="AI features" hidden>
   <div class="panel-title">AI features</div>
   <div class="ai-row">
@@ -434,7 +416,7 @@
   </div>
 </div>
 
-<!-- ── Explain modal ────────────────────────────────────────────────── -->
+<!-- ── Explain modal ── -->
 <div class="modal-overlay" id="explainOverlay" onclick="if(event.target===this)closeExplain()">
   <div class="modal">
     <div class="modal-header">
@@ -450,7 +432,7 @@
   </div>
 </div>
 
-<!-- ── PDF viewer modal ──────────────────────────────────────────────── -->
+<!-- ── PDF viewer modal ── -->
 <div class="pdf-overlay" id="pdfOverlay">
   <div class="pdf-modal">
     <div class="pdf-header">
@@ -477,7 +459,7 @@
   </div>
 </div>
 
-<!-- ── Citations modal ──────────────────────────────────────────────── -->
+<!-- ── Citations modal ── -->
 <div class="modal-overlay" id="citeOverlay" onclick="if(event.target===this)closeCitations()">
   <div class="modal modal-wide">
     <div class="modal-header">
@@ -492,7 +474,7 @@
   </div>
 </div>
 
-<!-- ── Settings modal ───────────────────────────────────────────────── -->
+<!-- ── Settings modal ── -->
 <div class="modal-overlay" id="settingsOverlay" onclick="if(event.target===this)closeSettings()">
   <div class="settings-modal">
     <div class="settings-header">
@@ -646,7 +628,7 @@
   </div>
 </div>
 
-<!-- ── Export modal ─────────────────────────────────────────────────── -->
+<!-- ── Export modal ── -->
 <div class="modal-overlay" id="exportOverlay" onclick="if(event.target===this)closeExport()">
   <div class="settings-modal">
     <div class="settings-header">
@@ -654,8 +636,7 @@
     </div>
     <div class="export-options">
       <div class="export-scope" id="exportScope"></div>
-      <!-- Direct-to-Zotero (one click, no file): the desktop app's connector,
-           or Zotero's web API with the key from Settings (the iPhone's way). -->
+      <!-- Zotero: the desktop app's connector, or its web API with the key from Settings. -->
       <div class="zotero-export-row" id="zoteroRow">
         <div class="zotero-info">
           <div class="export-opt-label"><svg class="ico" aria-hidden="true"><use href="#i-library"/></svg> Send directly to Zotero</div>
@@ -703,7 +684,7 @@
   </div>
 </div>
 
-<!-- ── Onboarding / Welcome modal ───────────────────────────────────── -->
+<!-- ── Onboarding / Welcome modal ── -->
 <div class="modal-overlay" id="onboardOverlay">
   <div class="onboard-modal">
     <div class="onboard-lang">
@@ -712,7 +693,7 @@
     </div>
 
     <div class="onboard-body" id="onboardBody">
-      <!-- filled by JS based on language -->
+      <!-- filled by JS -->
     </div>
 
     <div class="onboard-footer">
@@ -725,7 +706,7 @@
   </div>
 </div>
 
-<!-- ── Update modal ──────────────────────────────────────────────────── -->
+<!-- ── Update modal ── -->
 <div class="modal-overlay" id="updateOverlay">
   <div class="update-modal">
     <div class="update-title" id="updateTitle">Update available</div>
@@ -741,7 +722,7 @@
   </div>
 </div>
 
-<!-- ── AI Assistant: the chat panel, opened from the dock ─────────────── -->
+<!-- ── AI Assistant ── -->
 
 <div class="assistant-panel" id="assistantPanel">
   <div class="assistant-header">
@@ -751,7 +732,6 @@
     <button class="assistant-close" onclick="toggleAssistant()">✕</button>
   </div>
   <div class="assistant-messages" id="assistantMessages">
-    <!-- messages injected here -->
   </div>
   <div class="settings-hint ai-note">Written by AI: it can be wrong or leave things out. Check it against the papers. Not medical advice. Don't enter anything that identifies a patient.</div>
   <div class="assistant-suggestions" id="assistantSuggestions"></div>
@@ -763,7 +743,7 @@
   </div>
 </div>
 
-<!-- ── API key prompt (gentle) ─────────────────────────────────────── -->
+<!-- ── API key prompt ── -->
 <div class="modal-overlay" id="apiKeyPromptOverlay" onclick="if(event.target===this)closeApiKeyPrompt()">
   <div class="apikey-prompt-modal">
     <div class="apikey-prompt-title" id="apiKeyPromptTitle">API key needed</div>
@@ -775,7 +755,7 @@
   </div>
 </div>
 
-<!-- ── Institution proxy editor popup ─────────────────────────────────── -->
+<!-- ── Institution proxy editor popup ── -->
 <div class="modal-overlay" id="proxyEditorOverlay" onclick="if(event.target===this)closeProxyEditor()">
   <div class="proxy-editor-modal">
     <div class="proxy-editor-title" id="proxyEditorTitle">Add an institution</div>
@@ -810,10 +790,7 @@
   </div>
 </div>
 
-<!-- ── Error / refusal dialog ─────────────────────────────────────────
-     Errors and refusals are ALWAYS a dialog that has to be answered, never a
-     message painted into a corner of the page: a note that can be scrolled
-     past gets scrolled past. Successes and warnings stay as quiet toasts. -->
+<!-- ── Error / refusal dialog ── -->
 <div class="modal-overlay" id="failOverlay" onclick="if(event.target===this)closeFail()">
   <div class="fail-modal" role="alertdialog" aria-modal="true" aria-labelledby="failTitle" aria-describedby="failText">
     <div class="fail-title" id="failTitle">Something went wrong</div>
@@ -824,9 +801,7 @@
   </div>
 </div>
 
-<!-- ── Question dialog ────────────────────────────────────────────────
-     A confirmation or a one-line answer, in the app's own dialog rather than
-     the browser's confirm()/prompt() boxes (see ask() in app.js). -->
+<!-- ── Question dialog: ask() in app.js ── -->
 <div class="modal-overlay" id="askOverlay" onclick="if(event.target===this)closeAsk(null)">
   <div class="ask-modal" role="dialog" aria-modal="true" aria-labelledby="askTitle">
     <div class="fail-title" id="askTitle"></div>
@@ -839,7 +814,7 @@
   </div>
 </div>
 
-<!-- ── Toast ─────────────────────────────────────────────────────────── -->
+<!-- ── Toast ── -->
 <div class="toast" id="toast"></div>
 
 <script src="/static/js/app.js?v={{ asset_v }}"></script>

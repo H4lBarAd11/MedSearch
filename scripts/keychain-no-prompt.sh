@@ -3,21 +3,8 @@
 #
 #     bash scripts/keychain-no-prompt.sh
 #
-# WHY IT IS NEEDED. MedSearch stores its API keys as Keychain items that only
-# Apple's own keychain tool may read (that is the `-T /usr/bin/security` in
-# secrets_store.py). Since macOS Sierra an item also carries a "partition list",
-# and until that list names the tool, every read raises the "…wants to use your
-# confidential information stored in your keychain" dialog — which accepts the
-# login password only; it does not offer Touch ID.
-#
-# WHAT IT DOES. Adds Apple's tools to the partition list of MedSearch's items,
-# and nothing else: other applications are still refused, and every other item
-# in your keychain is untouched. macOS requires your login password to change a
-# partition list, so it is asked for once here, read without echo, and passed
-# only to /usr/bin/security.
-#
-# RUN IT AGAIN after entering a NEW key in Settings: a newly created item starts
-# with an empty partition list again.
+# Lets Apple's tools read MedSearch's items, and no others, with no password each time (partition list).
+# Run again after entering a new key. The password is read without echo and goes only to /usr/bin/security.
 set -u
 
 SERVICE="MedSearch"

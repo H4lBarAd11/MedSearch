@@ -1,6 +1,3 @@
-// A book on NCBI Bookshelf is read at its Bookshelf page, in a MedSearch
-// window; a free PDF still opens in the viewer; and the results' type filter
-// offers Book.
 import { test } from "node:test";
 import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
@@ -30,8 +27,6 @@ test("nothing free, no button", () => {
   assert.equal(freeCopyButton({access_kind: "open", access_link: null}), "");
 });
 
-// The results' type filter offers Book when the list holds books.
-
 test("Book is offered in the type filter, last, only when books are listed", () => {
   const src = readFileSync(new URL("../../static/js/app.js", import.meta.url), "utf8")
     .replace(/\r\n/g, "\n");   // as checked out on Windows
@@ -49,7 +44,7 @@ test("Book is offered in the type filter, last, only when books are listed", () 
   assert.deepEqual(offered(), ["Review", "Registered trial", "Book"]);
 });
 
-// ── Open Library ────────────────────────────────────────────────────────────
+// ── Open Library ──
 
 const { borrowButton, libraryButtons, worldcatUrl } =
   load(["escAttr", "escHtml", "ico", "borrowButton", "worldcatUrl", "libraryOpenUrl", "libraryButtons"]);
@@ -97,7 +92,7 @@ test("a book has Find in a library and its Open Library page; a Bookshelf book a
   assert.equal(libraryButtons({title: "A paper", book: null}), "");
 });
 
-// ── A book's row, as the results list draws it ──────────────────────────────
+// ── A book's row, as the results list draws it ──
 
 const { makeCard } = load(["escHtml", "escAttr", "ico", "freeCopyButton", "borrowButton",
                            "worldcatUrl", "libraryOpenUrl", "libraryButtons", "retractionNote", "makeCard"]);
@@ -133,7 +128,7 @@ test("a paper's row is as it was", () => {
                    ["Read PDF", "Sci-Hub", "PubMed", "Citations", "Explain", "Zotero"]);
 });
 
-// ── Books from OpenAlex and Crossref ────────────────────────────────────────
+// ── Books from OpenAlex and Crossref ──
 
 test("a chapter is looked up in WorldCat as its book, and not at all when its book is unknown", () => {
   const byBook = worldcatUrl({title: "Awake mapping", author_list: ["Doe, Jane"],
@@ -156,7 +151,7 @@ test("a Crossref chapter's row: DOI, Sci-Hub as now, then Find in a library", ()
                    ["DOI", "Sci-Hub", "Find in a library", "Citations", "Explain", "Zotero"]);
 });
 
-// ── Google Books ────────────────────────────────────────────────────────────
+// ── Google Books ──
 
 test("a public-domain Google book is read free; one with sample pages is previewed", () => {
   const free = freeCopyButton({title: "Example Handbook", access_kind: "open",
@@ -178,7 +173,7 @@ test("a Google book's row: Preview, then Find in a library by its ISBN", () => {
                    ["Preview", "Find in a library", "Explain", "Zotero"]);
 });
 
-// ── The user's own library: Get it at … ────────────────────────────────────
+// ── The user's own library: Get it at … ──
 
 const { libraryOpenUrl, openUrlToSave, buildInstitutions } =
   load(["libraryOpenUrl", "openUrlToSave", "buildInstitutions"]);
@@ -189,7 +184,6 @@ const UNITN_CATALOGUE = "https://strutture-provincia.primo.exlibrisgroup.com/dis
                         "?institution=39SBT_INST&vid=39SBT_INST:39SBT_UNI_TN";
 const LIB = {label: "Example Uni", url: "https://ezp.example.edu", openurl: "https://find.example.edu/openurl?vid=X"};
 
-/** The OpenURL's fields, in order, as the library's catalogue reads them. */
 function asked(url) {
   const u = new URL(url);
   return {base: u.origin + u.pathname, fields: [...u.searchParams]};

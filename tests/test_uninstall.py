@@ -1,7 +1,4 @@
-"""Settings ▸ Uninstall MedSearch: in the installed app only; the login item
-goes at once, the rest to the Trash (Windows: the Recycle Bin) once MedSearch
-has quit; keys and library sign-ins are kept. Nothing is moved or run here:
-the helpers' scripts are read, not run."""
+"""Nothing is moved or run: the helpers' scripts are only read."""
 import shlex
 import sys
 import types
@@ -15,8 +12,6 @@ from conftest import BASE
 
 @pytest.fixture
 def mac_app(monkeypatch, tmp_path):
-    """This process as the installed Mac app, in tmp_path/Applications, with a
-    home of its own holding everything MedSearch may leave."""
     home = tmp_path / "home"
     bundle = tmp_path / "Applications" / "MedSearch.app"
     (bundle / "Contents" / "MacOS").mkdir(parents=True)
@@ -44,7 +39,7 @@ def test_the_mac_app_trashes_itself_its_data_and_web_data_and_nothing_else(clien
     A._set_open_at_login(True)
     r = client.post("/uninstall", headers=auth, base_url=BASE)
     assert r.status_code == 200 and r.json == {"ok": True}
-    assert not A._LOGIN_AGENT.exists()                       # the login item goes at once
+    assert not A._LOGIN_AGENT.exists()
     [(kind, script)] = mac_app.started
     assert kind == "mac"
     wait, rest = script.split("; sleep 1; ")
@@ -57,12 +52,12 @@ def test_the_mac_app_trashes_itself_its_data_and_web_data_and_nothing_else(clien
         mac_app.bundle, mac_app.home / ".medsearch", mac_app.home / "medsearch_exports",
         lib / "WebKit" / A.APP_ID, lib / "Caches" / A.APP_ID, lib / "HTTPStorages" / A.APP_ID,
         lib / "Preferences" / f"{A.APP_ID}.plist")]
-    # Never Downloads, never the web data every Python app shares, never a key.
+    # Never Downloads, the web data every Python app shares, or a key.
     assert not any("Downloads" in w or "org.python.python" in w for w in words)
 
 
 def test_no_web_page_can_uninstall_it(client, mac_app):
-    # The window's token is on every request it makes; a page elsewhere has none.
+    # A page elsewhere has no token.
     assert client.post("/uninstall", base_url=BASE).status_code == 403
     assert client.post("/uninstall", headers={"X-MedSearch-Token": "guess"}, base_url=BASE).status_code == 403
     assert mac_app.started == []
@@ -111,8 +106,8 @@ def test_windows_recycles_the_data_then_runs_setups_uninstaller(monkeypatch, tmp
     kind, script = A._uninstall_plan("windows_app")
     assert kind == "windows"
     assert script.startswith(f"Wait-Process -Id {A.os.getpid()} -ErrorAction SilentlyContinue; Start-Sleep -Seconds 1; ")
-    assert f"foreach ($p in @('{home / '.medsearch'}'))" in script        # the exports folder doesn't exist
-    # Folders and files alike go to the Recycle Bin; nothing is deleted outright.
+    assert f"foreach ($p in @('{home / '.medsearch'}'))" in script
+    # Everything goes to the Recycle Bin; nothing is deleted outright.
     assert "DeleteDirectory($p, 'OnlyErrorDialogs', 'SendToRecycleBin')" in script
     assert "DeleteFile($p, 'OnlyErrorDialogs', 'SendToRecycleBin')" in script
     assert "DeletePermanently" not in script

@@ -1,9 +1,4 @@
-"""Updates for the installers' MedSearch.
-
-Nothing here reaches GitHub or touches an installed MedSearch: the Release is
-faked, and every file the updates move lives in a temporary folder. The Mac's
-own tools (hdiutil, ditto, codesign, sh) are real where the test says so.
-"""
+"""The Release is faked, files are temporary; the Mac's own tools may be real."""
 import os
 import plistlib
 import shutil
@@ -22,7 +17,6 @@ ON_MAC = sys.platform == "darwin" and shutil.which("hdiutil") is not None
 
 
 def _published(monkeypatch, version, released=True):
-    """GitHub, faked: main holds `version`; its installer is up or not yet."""
     files = {"VERSION": version + "\n", "CHANGELOG.md": f"## {version}\n\n- Something new.\n"}
     monkeypatch.setattr(A, "_published_commit", lambda: "c0ffee")
     monkeypatch.setattr(A, "_github_file", lambda name, commit: files.get(name))
@@ -41,7 +35,7 @@ def _check(client, auth):
     return client.get("/update/check", headers=auth, base_url=BASE).json
 
 
-# ── the check ────────────────────────────────────────────────────────────────
+# ── the check
 def test_an_installed_app_is_offered_a_version_once_its_installer_is_up(client, auth, monkeypatch):
     _kind(monkeypatch, "mac_app")
     asked = _published(monkeypatch, "9.9")
@@ -72,7 +66,6 @@ def test_an_update_put_off_today_is_not_offered_by_itself(client, auth, monkeypa
 
 
 def test_run_from_source_it_says_it_cannot_update_itself(client, auth, monkeypatch):
-    """The code's folder belongs to whoever keeps it: no git, no Release."""
     _kind(monkeypatch, "source")
     asked = _published(monkeypatch, "9.9")
     r = _check(client, auth)
@@ -87,7 +80,7 @@ def test_what_kind_of_install_this_is(monkeypatch):
     assert A._install_kind() == {"darwin": "mac_app", "win32": "windows_app"}.get(sys.platform, "source")
 
 
-# ── the Release ──────────────────────────────────────────────────────────────
+# ── the Release
 def test_each_system_gets_its_own_installer():
     assert A._release_url("1.31", "darwin").endswith("/releases/download/v1.31/MedSearch-1.31-mac.dmg")
     assert A._release_url("1.31", "win32").endswith("/releases/download/v1.31/MedSearch-1.31-Setup.exe")
@@ -117,9 +110,8 @@ def test_whether_the_installer_is_up_is_asked_without_downloading_it(monkeypatch
     assert asked == [("HEAD", A._release_url("1.31"))]
 
 
-# ── putting the new app in place ─────────────────────────────────────────────
+# ── putting the new app in place
 def _open_recorder(tmp_path):
-    """A stand-in for macOS's `open`, first on the PATH, noting what it opened."""
     bin_ = tmp_path / "bin"
     bin_.mkdir()
     (bin_ / "open").write_text(f'#!/bin/sh\necho "$@" >> "{tmp_path}/opened"\n')
@@ -146,8 +138,7 @@ def test_the_swap_puts_the_new_app_in_place_and_opens_it(tmp_path):
 
 @pytest.mark.skipif(os.name != "posix", reason="the swap is a shell's")
 def test_the_swap_carries_the_exports_into_the_new_app(tmp_path):
-    # Exports live inside MedSearch.app since 20 Oct: an update must not
-    # throw them away with the old app.
+    # Exports live inside MedSearch.app: an update must not throw them away.
     target = _app(tmp_path / "Applications" / "MedSearch.app", "old")
     (target / "Contents" / "Exports").mkdir()
     (target / "Contents" / "Exports" / "medsearch_q.md").write_text("mine")
@@ -186,7 +177,7 @@ def test_the_swap_waits_for_medsearch_to_quit(tmp_path):
                                 env=_open_recorder(tmp_path))
         with pytest.raises(subprocess.TimeoutExpired):
             swap.wait(timeout=0.6)
-        assert (target / "Contents" / "v").read_text() == "old"     # not while it runs
+        assert (target / "Contents" / "v").read_text() == "old"
     finally:
         running.kill()
         running.wait()
@@ -202,9 +193,8 @@ def test_windows_setup_runs_quietly_and_reopens_medsearch():
     assert "{param:RELAUNCH|0}" in iss and "Check: Relaunching" in iss
 
 
-# ── the Mac's .dmg ───────────────────────────────────────────────────────────
+# ── the Mac's .dmg
 def _signed_app(root, version, bundle_id=A.APP_ID, tamper=False):
-    """A small signed app like the Release's, in `root`/MedSearch.app."""
     app = root / "MedSearch.app"
     (app / "Contents" / "MacOS").mkdir(parents=True)
     with open(app / "Contents" / "Info.plist", "wb") as fh:
@@ -221,9 +211,7 @@ def _signed_app(root, version, bundle_id=A.APP_ID, tamper=False):
 
 @pytest.fixture
 def disk_images(monkeypatch, tmp_path):
-    """hdiutil attach and detach stood in for, over folders standing for .dmgs:
-    an image takes seconds to make and to open, and one real one is enough
-    (test_a_real_disk_image_is_staged). ditto and codesign stay real."""
+    """Folders stand for .dmgs, as a real image takes seconds; ditto and codesign stay real."""
     real = A.subprocess.run
     images = {}
 
@@ -262,7 +250,7 @@ def test_a_real_disk_image_is_staged(tmp_path, applications):
     with open(staged / "Contents" / "Info.plist", "rb") as fh:
         assert plistlib.load(fh)["CFBundleShortVersionString"] == "9.9"
     mounts = subprocess.run(["hdiutil", "info"], capture_output=True, text=True).stdout
-    assert str(dmg) not in mounts                                # and detached again
+    assert str(dmg) not in mounts
 
 
 @pytest.mark.skipif(not ON_MAC, reason="codesign")
@@ -288,10 +276,9 @@ def test_a_leftover_from_an_earlier_try_is_replaced(disk_images, applications):
     assert not (staged / "stale").exists()
 
 
-# ── the installed app's Update now ───────────────────────────────────────────
+# ── the installed app's Update now
 @pytest.fixture
 def no_leaving(monkeypatch):
-    """What would replace this process and quit: noted instead."""
     plans = []
     monkeypatch.setattr(A, "_replace_and_exit", plans.append)
 
@@ -379,16 +366,15 @@ def test_an_arm_pc_takes_the_arm_installer_and_an_older_releases_x64_one(monkeyp
     monkeypatch.setattr(A, "_head_ok", head)
     assert A._release_published("2.5") is True
     assert A._release_url("2.5").endswith("/v2.5/MedSearch-2.5-Setup-arm64.exe")
-    assert A._release_published("2.4") is True                  # no ARM build: the x64 one
+    assert A._release_published("2.4") is True
     assert A._release_url("2.4").endswith("/v2.4/MedSearch-2.4-Setup.exe")
     assert asked == ["/v2.5/MedSearch-2.5-Setup-arm64.exe",
                      "/v2.4/MedSearch-2.4-Setup-arm64.exe", "/v2.4/MedSearch-2.4-Setup.exe"]
-    assert A._release_published("2.6") is False                 # neither is there yet
+    assert A._release_published("2.6") is False
 
 
 def test_an_arm_pc_without_dotnet_keeps_the_x64_installer(monkeypatch):
-    # Updates run Setup quietly, and installing .NET would stop one to ask for
-    # an administrator: without it the x64 build, which Windows emulates, goes on.
+    # Updates run Setup quietly, and installing .NET would ask for an administrator.
     monkeypatch.setattr(A.sys, "platform", "win32")
     monkeypatch.setattr(A, "_windows_machine", lambda: "arm64")
     monkeypatch.setattr(A, "_dotnet_desktop_runtimes", lambda: [])
@@ -422,7 +408,7 @@ def test_the_arm_build_starts_the_newest_dotnet_desktop_runtime(monkeypatch, tmp
 
     monkeypatch.setattr(platform, "machine", lambda: "AMD64")
     monkeypatch.setattr(A.sys, "platform", "win32")
-    assert A._start_dotnet_on_arm() is None and loaded == []     # x64: Windows' own .NET Framework
+    assert A._start_dotnet_on_arm() is None and loaded == []
 
     monkeypatch.setattr(platform, "machine", lambda: "ARM64")
     monkeypatch.setattr(A, "_dotnet_desktop_runtimes", lambda: [])

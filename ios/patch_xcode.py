@@ -1,22 +1,7 @@
 # MedSearch for iOS — what the generated Xcode project needs after `briefcase create`.
 # Copyright 2026 Riccardo Nevoso. Licensed under the Apache License, Version 2.0.
-"""Two fixes to the project Briefcase generates, applied in place, safe to run
-again:  cd ios && python3 patch_xcode.py
-
-1. The build phase that installs the Python packages leaves one path
-   unquoted, and this repository's path has a space in it ("Coding
-   Projects"): the build failed at `source`. Quoted.
-
-2. The launch screen: the interface's ground, ivory or dark as the phone
-   is, with the drawing centred, 320 points square, as the Mac's splash. What the system shows of it varies:
-   his phone (iOS 27.1 beta) drew the ground and never the image, whatever
-   image, name, size or layout it was given, through a reinstall and a
-   restart, while the simulator drew it; the Info.plist form (UILaunchScreen)
-   drew on the phone and came out white in the simulator (19 Oct). So the
-   launch screen is only asked for the ground, and the drawing is the app's
-   own, put up by shell.py the moment its window exists and taken down when
-   the page is ready, as the Mac's splash is.
-"""
+"""Fixes Briefcase's generated Xcode project; safe to run again.
+The launch screen is only the ground: an image on it does not show on every device."""
 from __future__ import annotations
 
 import re
@@ -33,10 +18,8 @@ UNQUOTED = "source $PROJECT_DIR/Support/Python.xcframework/build/utils.sh"
 QUOTED = 'source \\"$PROJECT_DIR/Support/Python.xcframework/build/utils.sh\\"'
 
 IVORY = 'red="0.976" green="0.973" blue="0.937"'      # app.css --bg, #F9F8EF
-DARK = 'red="0.106" green="0.102" blue="0.090"'       # its dark counterpart, #1B1A17
-#: The ground, light and dark (his ask, 19 Oct: a dark mode for the splash):
-#: a colour set in the catalogue, which the storyboard names and the app's
-#: own splash (shell.py) repeats.
+DARK = 'red="0.106" green="0.102" blue="0.090"'       # dark --bg, #1B1A17
+#: Named by the storyboard; shell.py's splash repeats it.
 COLORSET = """{
   "colors" : [
     { "idiom" : "universal",
@@ -53,11 +36,7 @@ NAMED_COLOUR = f"""        <namedColor name="LaunchGround">
         </namedColor>
 """
 IMAGE, VIEW, SAFE = "993-d8-iHn", "Ze5-6b-2t3", "Bcu-3y-fUS"   # the template's ids
-# Fixed sizes, nothing relative: the system renders a launch screen once,
-# headless, after the install, and there the safe-area guide the first
-# attempt measured against was empty, so the image got no width and his
-# phone showed the ivory alone (19 Oct) where the simulator, rendering live,
-# showed the drawing. 320 points square holds the drawing at about 180.
+# Fixed sizes: launch screens are rendered headless, where safe-area guides are empty.
 SIDE = 320
 CONSTRAINTS = f"""<constraints>
                             <constraint firstItem="{IMAGE}" firstAttribute="centerX" secondItem="{VIEW}" secondAttribute="centerX" id="msX-ce-001"/>
@@ -78,24 +57,16 @@ def patch_pbxproj() -> str:
     return "build phase: path quoted"
 
 
-#: The launch image's name. Briefcase calls it "Splash"; under that name his
-#: phone and the simulator went on showing Briefcase's bee although the
-#: catalogue held the drawing (19 Oct): iOS renders a launch screen once
-#: after an install and keeps the picture by name, through a reinstall and a
-#: restart. A new name is a new picture.
+#: iOS caches a launch image by name, even through a reinstall: a new picture needs a new name.
 IMAGE_NAME = "Opening"
 OLD_NAMES = ("Splash", "LaunchDrawing", "LaunchBook", "LaunchMark", "LaunchTile")
-#: The launch image's pixels at 1x, 2x and 3x. The layout shows it at most
-#: 480 points wide, so Briefcase's 640/1280/1920 are more than the system's
-#: launch-screen renderer needs: on his phone a 1920 px image left the
-#: screen blank (19 Oct) where the simulator drew it.
+#: Pixels at 1x, 2x and 3x; a 1920 px launch image can come out blank on a device.
 SIZES = {"splash-640.png": 320, "splash-1280.png": 640, "splash-1920.png": 960}
 
 
 def rename_image() -> str:
     new = ASSETS / f"{IMAGE_NAME}.imageset"
-    # Briefcase's own set, when `briefcase update --update-resources` has put
-    # it back, is the freshest; it replaces whatever earlier name is there.
+    # Briefcase's own set, if it is back, is the freshest.
     for old in OLD_NAMES:
         folder = ASSETS / f"{old}.imageset"
         if not folder.is_dir():
@@ -121,10 +92,7 @@ MANIFEST = """{
 
 
 def manifest() -> str:
-    """The image set's Contents.json: `briefcase update --update-resources`
-    writes the three files into a bare Splash.imageset, and without the
-    manifest the catalogue compiles without the image (the launch screen
-    then shows its ground alone, 19 Oct)."""
+    """Without this manifest the catalogue compiles without the image."""
     f = ASSETS / f"{IMAGE_NAME}.imageset" / "Contents.json"
     if f.is_file():
         return "launch image: manifest present"
@@ -133,8 +101,6 @@ def manifest() -> str:
 
 
 def shrink_image() -> str:
-    """Each file of the image set to its size in SIZES, through macOS's sips
-    (already that size: left alone)."""
     import subprocess
     folder = ASSETS / f"{IMAGE_NAME}.imageset"
     done = []
@@ -159,8 +125,6 @@ def patch_storyboard() -> str:
                   '<color key="backgroundColor" name="LaunchGround"/>', text, count=1)
     if "<namedColor" not in text:
         text = text.replace("    <resources>\n", "    <resources>\n" + NAMED_COLOUR, 1)
-    # Every constraint block goes (the template's, or an earlier run's), and
-    # the two of this script come back: run again, the result is the same.
     text = re.sub(r"\s*<constraints>.*?</constraints>", "", text, flags=re.S)
     text, k = re.subn(r"\s*</imageView>", "\n                                " + OWN, text, count=1)
     text, n = re.subn(r'(<viewLayoutGuide key="safeArea"[^>]*/>)', r"\1\n                        " + CONSTRAINTS, text, count=1)
@@ -174,9 +138,7 @@ PLIST = XCODE / "MedSearch" / "MedSearch-Info.plist"
 
 
 def launch_keys() -> str:
-    """The ground's colour set, and the Info.plist naming the storyboard and
-    nothing else: a UILaunchScreen dictionary left from an experiment would
-    take over on a phone."""
+    """A UILaunchScreen dictionary would take over on a phone, so it is removed."""
     import plistlib
     colours = ASSETS / "LaunchGround.colorset"
     colours.mkdir(exist_ok=True)
@@ -193,11 +155,7 @@ def launch_keys() -> str:
 
 
 def bundle_id_from_build_setting() -> str:
-    """CFBundleIdentifier as $(PRODUCT_BUNDLE_IDENTIFIER), as Xcode's own
-    templates have it, not the id written out: a build signed by another
-    team (build-for-my-iphone.sh) gives PRODUCT_BUNDLE_IDENTIFIER on the
-    command line, since no two teams may register one id, and the app's
-    Info.plist must then say the same."""
+    """A build setting, not a fixed id: no two teams may register one id."""
     import plistlib
     with PLIST.open("rb") as fh:
         plist = plistlib.load(fh)

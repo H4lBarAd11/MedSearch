@@ -1,49 +1,7 @@
 # MedSearch — what an article window does with new tabs and files.
 # Copyright 2026 Riccardo Nevoso. Licensed under the Apache License, Version 2.0.
-"""Article windows keep your library sign-in for the PDF too.
-
-WHAT WENT WRONG. pywebview sends a link that opens a new tab to Safari, which
-has none of the session the article window signed in with, so the library asked
-for the login again. A button that opens its new window from a script got no
-window at all, and a PDF the site hands over as a file rather than a page to
-show was dropped without a word. Most publishers' "PDF" buttons do one of the
-three, so the PDF "never opened".
-
-OVID TOOK THREE MORE TRIES, settled by a temporary log of what its button did.
-Its button opens the PDF's address in a new window. Opened as a separate
-pywebview window, that address was first never shown at all (pywebview builds
-nothing when asked from the main thread, where WebKit asks), and then, once
-shown, Ovid sent it straight back to the article: a window the article page did
-not open itself is not one Ovid serves the PDF to.
-
-WHAT THEY DO NOW (his choices). Every new tab or window a page asks for gets the
-window WebKit asked for: MedSearch builds it on WebKit's own configuration and
-hands it back, and WebKit loads it as the page meant, as Safari does, with the
-page as its opener and the same sign-in (every window shares the cookies); the
-article stays open behind it. A PDF the page built itself is shown in place. A
-file is saved to Downloads by WebKit itself, so with the same sign-in; a PDF is
-then opened in the Mac's PDF app (Preview), anything else is shown in the
-Finder, never opened on its own. A download that fails says so in a dialog on
-that window, and leaves no half a file behind.
-
-ON WINDOWS (install_windows) the same, in Edge's terms (WebView2): a new tab
-gets a window MedSearch builds on the article window's own Edge environment and
-hands back, so the page stays its opener and the sign-in is shared; if that
-cannot be built, Edge's own popup window takes over, which keeps both too. A
-file goes to Downloads; a PDF opens in the PC's PDF app, anything else is shown
-in Explorer. Ctrl+W closes any of MedSearch's windows, as ⌘W does on the Mac
-(ctrl_w_closes).
-
-ONLY ARTICLE WINDOWS. MedSearch's own window keeps pywebview's behaviour: its
-plain DOI and PubMed links are meant to open in the browser.
-
-MEDSEARCH'S OWN WINDOW NEVER LEAVES ITS PAGE (seen 26 Sep). The PDF viewer's
-Save was a download link, and pywebview let WebKit follow it, so the PDF took
-the place of MedSearch in its window; closing the window only hid it, and
-quitting was the only way back. Save no longer uses a link (app.py, /save_pdf),
-and the window now refuses to go anywhere but another address of the MedSearch
-server it shows, whatever asks it to (a link, a script, a file dropped on it).
-"""
+"""New tabs and files in article windows: kept in MedSearch, with the library sign-in.
+WebKit must get the window it asked for: Ovid refuses its PDF to one without the page as opener."""
 from __future__ import annotations
 
 import json
@@ -51,29 +9,23 @@ import os
 import re
 from pathlib import Path
 
-#: The first bytes of every PDF.
 PDF_MAGIC = b"%PDF-"
-#: What marks a window MedSearch built itself for a page, so the menu bar item
-#: counts it as open (statusbar.py), like pywebview's own windows.
+#: Marks the windows MedSearch builds itself; statusbar.py counts them as open.
 WINDOW_ID = "medsearch.article"
 
 
 def safe_name(suggested: str) -> str:
-    """A file name the server suggested, reduced to a plain name: no folders, no
-    leading dots, nothing empty."""
-    # The last part after any slash, by hand: Windows' own reading of a path
-    # would also take "a:" in "a:b.pdf" for a drive and drop it.
+    # By hand: Windows' path rules would read "a:" in "a:b.pdf" as a drive.
     name = (suggested or "").replace("\\", "/").rsplit("/", 1)[-1].strip().lstrip(".")
     name = "".join(c for c in name if c >= " " and c not in ':/"')
     if os.name == "nt":
-        # Characters Windows forbids in a file name, and a dot or space at its end.
+        # Characters Windows forbids in a file name, and at its end.
         name = "".join(c for c in name if c not in '<>|?*').rstrip(". ")
     return name or "download"
 
 
 def free_path(folder: Path, name: str) -> Path:
-    """`name` in `folder`, or "name (2).ext", "name (3).ext"… if it is taken:
-    a download never replaces a file already there."""
+    """A path not taken yet: a download never replaces a file."""
     path = folder / name
     stem, ext = os.path.splitext(name)
     n = 2
@@ -92,8 +44,7 @@ def is_pdf(path: Path) -> bool:
 
 
 def finished(path: Path) -> tuple[Path, bool]:
-    """A finished download: (where it is, whether it is a PDF). A PDF sent under
-    another name ("download", "file.bin") is given .pdf, so Preview opens it."""
+    """(path, is PDF). Security: only a PDF is opened; any other file is only shown in its folder."""
     pdf = is_pdf(path)
     if pdf and path.suffix.lower() != ".pdf":
         target = free_path(path.parent, path.name + ".pdf")
@@ -106,15 +57,12 @@ def finished(path: Path) -> tuple[Path, bool]:
 
 
 def loads_in_place(url: str) -> bool:
-    """A new tab whose content only exists for the page that made it (a PDF the
-    page built itself): shown in the same window, where that content lives."""
+    """Content that exists only for the page that made it."""
     return url.lower().startswith(("blob:", "data:"))
 
 
 def stays_on_page(current: str, target: str) -> bool:
-    """Whether MedSearch's window may go from `current` to `target`: only to an
-    address of the same server. Before it shows MedSearch (the first load) it
-    may go anywhere."""
+    """Same server only, or a PDF could replace MedSearch in its window; the first load is free."""
     from urllib.parse import urlsplit
     here, there = urlsplit(current or ""), urlsplit(target or "")
     if here.scheme not in ("http", "https"):
@@ -123,20 +71,14 @@ def stays_on_page(current: str, target: str) -> bool:
 
 
 def log_address(url) -> str:
-    """An address as the log may keep it: without the query, fragment or ;params
-    where signed links and sessions travel, and at most 60 characters. Someone
-    may attach the log to a report, and it must not sign a reader in."""
+    """The address without query, fragment and ;params, which can carry sessions: logs get shared."""
     return re.split(r"[?#;]", str(url or ""), maxsplit=1)[0][:60]
 
 
 def install(is_article, on_page=None, downloads=None, reveal=None,
             open_file=None, fail=None, present=None) -> None:
-    """Teach every article window pywebview builds from now on to keep new tabs
-    and files inside MedSearch. `is_article(window)` tells an article window from
-    the main one; `on_page(web)`, if given, runs on every page a window of
-    MedSearch's own finishes loading (the library sign-in). `downloads`, `reveal`, `open_file`, `fail` and `present` are
-    the Downloads folder, "show in Finder", "open in its app", the failure dialog
-    and putting a new window on screen, replaceable for the tests."""
+    """Make every article window pywebview builds from now on keep its new tabs and files.
+    `on_page(web)` runs on each loaded page; the other arguments are for the tests."""
     import objc
     import WebKit
     from AppKit import NSAlert, NSApplication, NSBackingStoreBuffered, NSWindow, NSWorkspace
@@ -160,7 +102,7 @@ def install(is_article, on_page=None, downloads=None, reveal=None,
         else:
             alert.runModal()
     fail = fail or tell
-    keep = set()                      # downloads in flight, and their delegates
+    keep = set()
     def article(web):
         inst = BrowserView.get_instance("webview", web)
         return inst is not None and bool(is_article(inst.pywebview_window))
@@ -189,7 +131,7 @@ def install(is_article, on_page=None, downloads=None, reveal=None,
 
         def download_didFailWithError_resumeData_(self, download, error, resume):
             keep.discard(self)
-            # What arrived before it broke off is not a file anyone can open.
+            # A partial file is of no use.
             path = getattr(self, "path", None)
             if path is not None:
                 try:
@@ -213,25 +155,20 @@ def install(is_article, on_page=None, downloads=None, reveal=None,
         window.makeKeyAndOrderFront_(None)
         NSApplication.sharedApplication().activateIgnoringOtherApps_(True)
     present = present or show
-    windows = set()                   # MedSearch's own windows for a page's new tab
+    windows = set()
 
     def new_tab(web, config, action):
-        """What a page's new tab or window becomes (see the module's docstring)."""
         request = action.request()
         url = str(request.URL().absoluteString() or "") if request.URL() else ""
         if loads_in_place(url):
-            # Only the page may open what it built: WebKit ignores a blob
-            # address loaded from outside, so the page is asked to go there.
+            # WebKit ignores a blob address loaded from outside the page.
             web.evaluateJavaScript_completionHandler_(
                 "location.assign(%s)" % json.dumps(url), None)
             return None
         return own_window(web, config)
 
     def own_window(opener, config):
-        """The new window WebKit asked for, built on its own configuration and
-        handed back: WebKit then loads it as the page meant, a plain address, a
-        form's reply or an empty window the page fills in, with the page as its
-        opener and the same sign-in."""
+        """Built on WebKit's own configuration, so opener and sign-in are kept."""
         window = NSWindow.alloc().initWithContentRect_styleMask_backing_defer_(
             NSMakeRect(0, 0, 1100, 860), 1 | 2 | 4 | 8, NSBackingStoreBuffered, False)
         window.setReleasedWhenClosed_(False)
@@ -246,7 +183,7 @@ def install(is_article, on_page=None, downloads=None, reveal=None,
             window.center()
         web = WebKit.WKWebView.alloc().initWithFrame_configuration_(
             window.contentView().bounds(), config)
-        web.setAutoresizingMask_(2 | 16)          # width and height follow the window
+        web.setAutoresizingMask_(2 | 16)
         pages, closer = OwnPages.alloc().init(), Closer.alloc().init()
         web.setNavigationDelegate_(pages)
         web.setUIDelegate_(pages)
@@ -266,10 +203,6 @@ def install(is_article, on_page=None, downloads=None, reveal=None,
                 held[1].setUIDelegate_(None)
 
     class OwnPages(NSObject):
-        """The pages of a window MedSearch built itself: everything allowed, files
-        downloaded as in any article window, the page may close its window, and
-        its alerts and questions are shown."""
-
         def webView_decidePolicyForNavigationAction_decisionHandler_(self, web, action, handler):
             handler(WebKit.WKNavigationActionPolicyAllow)
 
@@ -350,20 +283,16 @@ def install(is_article, on_page=None, downloads=None, reveal=None,
     BrowserView.BrowserDelegate = MedSearchArticleDelegate
 
 
-# ── on Windows ───────────────────────────────────────────────────────────────
+# ── Windows ──
 def interrupted_because(reason: str) -> str:
-    """WebView2's reason a download stopped, in words: "NetworkFailed" gives
-    "Network failed." (its names are the only account it gives)."""
+    """WebView2's reason in words: "NetworkFailed" gives "Network failed."."""
     words = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", " ", (reason or "").strip()).lower()
     return (words[:1].upper() + words[1:] + ".") if words else "It stopped for no given reason."
 
 
 def install_windows(is_article, on_page=None, on_message=None, downloads=None,
                     reveal=None, open_file=None, fail=None) -> None:
-    """install() for Edge's windows (WebView2), through pywebview's class for
-    them. `on_page(core)` and `on_message(core, args)` are the library sign-in's
-    (signins.install_windows) for the windows MedSearch builds itself; the rest
-    are as install()'s, replaceable for the tests."""
+    """install() for WebView2; `on_page` and `on_message` are the library sign-in's (signins.py)."""
     import subprocess
 
     import clr
@@ -385,12 +314,10 @@ def install_windows(is_article, on_page=None, on_message=None, downloads=None,
         WinForms.MessageBox.Show(form, reason, "The file couldn't be downloaded",
                                  WinForms.MessageBoxButtons.OK, WinForms.MessageBoxIcon.Warning)
     fail = fail or tell
-    keep = set()                      # downloads in flight, and their handlers
-    windows = set()                   # MedSearch's own windows for a page's new tab
+    keep = set()
+    windows = set()
 
     def download(args, form):
-        """Into Downloads under a name of its own, with no Edge download bubble:
-        MedSearch opens it, shows it, or says why it failed."""
         try:
             folder.mkdir(parents=True, exist_ok=True)
             path = free_path(folder, safe_name(Path(str(args.ResultFilePath or "")).name))
@@ -414,7 +341,7 @@ def install_windows(is_article, on_page=None, on_message=None, downloads=None,
                 except Exception as e:
                     print(f"  (download saved to {done}, not opened: {e})")
                 return
-            # What arrived before it broke off is not a file anyone can open.
+            # A partial file is of no use.
             try:
                 path.unlink(missing_ok=True)
             except OSError:
@@ -430,25 +357,22 @@ def install_windows(is_article, on_page=None, on_message=None, downloads=None,
         op.StateChanged += changed
 
     def new_tab(core, args, form):
-        """What a page's new tab or window becomes (see the module's docstring)."""
         url = str(args.Uri or "")
         if loads_in_place(url):
-            # Only the page may open what it built, so it is asked to go there.
+            # Only the page may open what it built.
             args.Handled = True
             core.ExecuteScriptAsync("location.assign(%s)" % json.dumps(url))
             return
         own_window(core, args, form)
 
     def own_window(opener, args, opener_form):
-        """A window on the opener's own Edge environment, handed back as the new
-        tab: Edge then loads it as the page meant, with the page as its opener.
-        Anything failing leaves the request unhandled, and Edge's own popup
-        window shows the page instead."""
+        """On the opener's own Edge environment, so opener and sign-in are kept.
+        If this fails the request stays unhandled and Edge's own popup shows the page."""
         deferral = args.GetDeferral()
         form = WinForms.Form()
         form.Text = "MedSearch — Article"
         scale = _dpi_scale(opener_form)
-        # No larger than the screen it opens on (Windows does not keep it there).
+        # Windows does not keep a window within the screen.
         area = WinForms.Screen.FromControl(opener_form).WorkingArea if opener_form else None
         width, height = int(1100 * scale), int(860 * scale)
         if area is not None:
@@ -488,9 +412,6 @@ def install_windows(is_article, on_page=None, on_message=None, downloads=None,
         web.EnsureCoreWebView2Async(opener.Environment)
 
     def wire(core, form):
-        """The pages of a window MedSearch built itself: new tabs and files as
-        in any article window, the page may close its window, a crashed page is
-        loaded again, and the library sign-in is kept and filled."""
         core.NewWindowRequested += lambda s, a: new_tab(s, a, form)
         core.DownloadStarting += lambda s, a: download(a, form)
         core.WindowCloseRequested += lambda s, a: form.Close()
@@ -533,25 +454,16 @@ def install_windows(is_article, on_page=None, on_message=None, downloads=None,
     edge.EdgeChrome = MedSearchArticleEdge
 
 
-VK_W = 0x57                           # the W key, as Windows numbers it
+VK_W = 0x57
 
 
 def is_ctrl_w(key: int, keydown: bool, repeat: bool, ctrl: bool, shift: bool, alt: bool) -> bool:
-    """Ctrl+W alone, pressed now: not held down, not with Shift or Alt."""
     return key == VK_W and keydown and not repeat and ctrl and not shift and not alt
 
 
 def ctrl_w_closes(web, form) -> None:
-    """Ctrl+W in a window does what its close button does: an article window
-    closes, the main window closes its top dialog or hides by the clock (tray.py).
-    The Mac's ⌘W comes from its menu bar, which Windows has no counterpart of, so
-    Ctrl+W did nothing at all (his ARM VM, 23 Oct).
-
-    Asked of Edge's controller, which sees the key before the page, a PDF
-    included, and lets the window keep it. The WinForms control keeps that
-    controller to itself, so it is read from the control's own field; a control
-    without it leaves Ctrl+W doing nothing, as before. The close waits until Edge
-    has finished with the key: an article window takes its Edge with it."""
+    """Asked of Edge's controller, which sees the key before the page or a PDF does.
+    It is a private field of the control; closing waits until Edge has finished with the key."""
     try:
         import System
         import System.Windows.Forms as WinForms
@@ -578,7 +490,7 @@ def ctrl_w_closes(web, form) -> None:
 
 
 def _dpi_scale(form) -> float:
-    """Logical to physical pixels for the monitor `form` is on (1.0 if unknown)."""
+    """Logical to physical pixels; 1.0 if unknown."""
     try:
         import ctypes
         return ctypes.windll.user32.GetDpiForWindow(form.Handle.ToInt64()) / 96 or 1.0

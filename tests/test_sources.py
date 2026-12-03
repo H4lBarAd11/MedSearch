@@ -1,4 +1,3 @@
-"""The databases ticked in the top bar are the ones MedSearch starts with."""
 import json
 import re
 from pathlib import Path
@@ -55,8 +54,6 @@ def test_a_malformed_request_is_refused(client, auth):
 
 
 def test_only_your_own_ticks_are_saved():
-    """A quick search from the menu bar or a saved search run again changes the
-    ticks for that search only: just the panel's two clicks save them."""
     js = (ROOT / "static" / "js" / "app.js").read_text(encoding="utf-8")
     calls = [m.start() for m in re.finditer(r"\brememberSources\(\);", js)]
     assert len(calls) == 2
@@ -71,18 +68,16 @@ def test_only_your_own_ticks_are_saved():
 def test_the_settings_icon_is_a_gear_not_a_sun():
     html = (ROOT / "templates" / "index.html").read_text(encoding="utf-8")
     sym = re.search(r'<symbol id="i-settings".*?</symbol>', html).group(0)
-    assert sym.count(" Z") == 1 and "<circle" in sym      # one toothed outline round a hub
-    assert "M12 3v2.5" not in sym                         # the sun's rays
+    assert sym.count(" Z") == 1 and "<circle" in sym
+    assert "M12 3v2.5" not in sym
 
 
 def test_the_order_switch_is_two_equal_halves_that_do_not_move_when_pressed():
-    """Seen 2 Oct 2026: pressing Relevance or Recent made the switch wobble (the
-    press shrink, and the bold word widening its half), and its frame spanned
-    the row with an empty box beside the two words."""
+    """The press shrink and the bold word's width would make it wobble."""
     css = (ROOT / "static" / "css" / "app.css").read_text(encoding="utf-8")
     opt = re.search(r"\n\.sort-opt \{(.*?)\}", css, re.S).group(1)
-    assert "flex: 1 1 0;" in opt                       # equal halves, whatever the word's weight
-    assert "transition: all" not in opt                # nothing but colour animates
+    assert "flex: 1 1 0;" in opt
+    assert "transition: all" not in opt
     assert re.search(r"\.sort-toggle \.sort-opt:active \{ transform: none; \}", css)
 
 

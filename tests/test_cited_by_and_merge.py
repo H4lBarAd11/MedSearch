@@ -1,6 +1,4 @@
-""""Cited by", Scopus abstracts from PubMed, and the merged multi-source list.
-Every outside service is faked at the HTTP helpers (fetch_json / http_get),
-routed by URL, so the parsing of each answer is exercised too."""
+"""Services are faked at fetch_json / http_get, by URL, so the parsing runs too."""
 import re
 import urllib.parse
 
@@ -10,10 +8,10 @@ import app as A
 from conftest import BASE, article
 
 
-# ── Fakes ───────────────────────────────────────────────────────────────────
+# ── Fakes
 
 def pm_xml(*recs):
-    """An efetch answer holding (pmid, doi, abstract, year) records."""
+    """recs: (pmid, doi, abstract, year)"""
     arts = "".join(f"""<PubmedArticle><MedlineCitation><PMID>{pmid}</PMID><Article>
       <Journal><Title>NeuroImage</Title><JournalIssue><PubDate><Year>{year}</Year></PubDate></JournalIssue></Journal>
       <ArticleTitle>Paper {pmid}</ArticleTitle>
@@ -39,9 +37,7 @@ def scopus_entry(doi, title="A Scopus paper", year="2024", eid=None):
 
 
 def pubmed_knows(records):
-    """A fake PubMed that answers esearch by [AID] and efetch by id from
-    `records` = {pmid: (doi, abstract, year)}; returns the list of esearch
-    terms it was asked, to count lookups."""
+    """records = {pmid: (doi, abstract, year)}; returns the esearch terms asked."""
     asked = []
 
     def esearch(url):
@@ -64,7 +60,6 @@ def no_enrich(monkeypatch):
 
 
 def route(monkeypatch, json_routes, get_routes=()):
-    """Answer fetch_json / http_get by the first URL fragment that matches."""
     def pick(routes, url):
         for frag, answer in routes:
             if frag in url:
@@ -74,7 +69,7 @@ def route(monkeypatch, json_routes, get_routes=()):
     monkeypatch.setattr(A, "http_get", lambda url, *a, **k: pick(get_routes, url))
 
 
-# ── Scopus records get their abstracts from PubMed ──────────────────────────
+# ── Scopus records get their abstracts from PubMed
 
 def test_scopus_records_get_pubmed_abstracts_in_one_lookup(monkeypatch, no_enrich):
     A.CONFIG["scopus_api_key"] = "k" * 32
@@ -99,7 +94,7 @@ def test_many_dois_go_to_pubmed_in_batches_not_one_by_one(monkeypatch):
     route(monkeypatch, [("esearch.fcgi", esearch)], [("efetch.fcgi", efetch)])
     arts = [article(doi=f"10.1/{i}", source="Scopus") for i in range(120)]
     A.fill_abstracts_from_pubmed(arts)
-    assert len(asked) == 3                       # 50 + 50 + 20
+    assert len(asked) == 3
     assert all("not in PubMed" in a["abstract_note"] for a in arts)
 
 
@@ -107,7 +102,7 @@ def test_a_pubmed_outage_is_marked_on_the_record_not_called_absence(monkeypatch,
     A.CONFIG["scopus_api_key"] = "k" * 32
     route(monkeypatch, [("api.elsevier.com", (scopus_page([scopus_entry("10.1/x")]), 200)),
                         ("esearch.fcgi", (None, 503))])
-    res, _ = A.search_scopus("q", 10, None, None)     # Scopus results survive
+    res, _ = A.search_scopus("q", 10, None, None)
     assert res[0]["abstract"] == ""
     assert "could not be asked" in res[0]["abstract_note"] and "503" in res[0]["abstract_note"]
     assert "not in PubMed" not in res[0]["abstract_note"]
@@ -147,7 +142,7 @@ def test_a_long_list_of_pmids_is_fetched_in_chunks(monkeypatch):
     assert [u.count(",") + 1 for u in urls] == [200, 50]
 
 
-# ── Cited by ────────────────────────────────────────────────────────────────
+# ── Cited by
 
 LANDMARK = "10.1000/xyz123"
 
@@ -171,7 +166,7 @@ def test_cited_by_merges_pubmed_and_scopus_and_says_who_found_what(monkeypatch, 
         assert q == "REFEID(2-s2.0-84)"
         return scopus_page([scopus_entry("10.1/BOTH", "Cites", "2020"),
                             scopus_entry("10.1/scopus-only", "Only in Scopus", "2025")]), 200
-    # PubMed can list a paper among its own citers; it is not one.
+    # PubMed can list a paper among its own citers.
     route(monkeypatch, [("api.elsevier.com", scopus), ("elink.fcgi", elink("1", "2", "900")),
                         ("esearch.fcgi", esearch)],
           [("efetch.fcgi", efetch)])
@@ -180,7 +175,7 @@ def test_cited_by_merges_pubmed_and_scopus_and_says_who_found_what(monkeypatch, 
     found = {a["doi"].lower(): a["found_in"] for a in out["articles"]}
     assert found == {"10.1/both": ["PubMed", "Scopus"], "10.1/pubmed-only": ["PubMed"],
                      "10.1/scopus-only": ["Scopus"]}
-    assert [a["year"] for a in out["articles"]] == ["2025", "2023", "2020"]   # newest first
+    assert [a["year"] for a in out["articles"]] == ["2025", "2023", "2020"]
     assert out["sources"]["pubmed"]["status"] == "ok" and out["sources"]["pubmed"]["count"] == 2
     assert out["sources"]["scopus"]["count"] == 2
 
@@ -212,8 +207,7 @@ def test_a_failed_cited_in_lookup_is_a_failure_with_its_reason(monkeypatch, no_e
 
 
 def openalex_knows(works_citing, total=None):
-    """A fake OpenAlex that has LANDMARK as W900 and answers its cites: list
-    from `works_citing` = [(doi, year)]; returns the parameters of each call."""
+    """works_citing = [(doi, year)]; returns the parameters of each call."""
     calls = []
 
     def answer(url):
@@ -251,7 +245,7 @@ def test_a_paper_openalex_does_not_have_is_reported_as_such(monkeypatch, no_enri
     route(monkeypatch, [("api.openalex.org", answer)])
     rep = A.cited_by("10.1/unknown", sources=["openalex"])["sources"]["openalex"]
     assert rep["status"] == "not indexed" and "OpenAlex has no record with this DOI" in rep["error"]
-    assert len(calls) == 1                     # nothing listed for a paper it does not have
+    assert len(calls) == 1
 
 
 def test_a_long_openalex_list_is_read_in_pages_of_200_and_cut_at_the_cap(monkeypatch, no_enrich):
@@ -283,7 +277,7 @@ def test_cited_by_refuses_an_unknown_source_by_name():
         A.cited_by(LANDMARK, sources=["wos"])
 
 
-# ── Merging ─────────────────────────────────────────────────────────────────
+# ── Merging
 
 def test_the_same_paper_is_one_entry_by_doi_pmid_or_title():
     merged = A.merge_articles([
@@ -295,7 +289,7 @@ def test_the_same_paper_is_one_entry_by_doi_pmid_or_title():
                     article(title="title only — awake CRANIOTOMY")])])
     assert [a["found_in"] for a in merged] == [["PubMed", "Scopus"]] * 3
     assert merged[0]["abstract"] == "abs" and merged[0]["cited_by"] == "40"
-    assert merged[1]["doi"] == "10.1/p5"               # filled from the later source
+    assert merged[1]["doi"] == "10.1/p5"
 
 
 def test_a_shared_title_with_different_dois_is_two_papers():
@@ -323,7 +317,7 @@ def test_merged_search_reports_failures_and_missing_keys_never_as_zero(monkeypat
         sent["scopus"] = q
         raise RuntimeError("Scopus quota exceeded (429).")
 
-    def arxiv(q, max_r, y_from, y_to, sort="relevance", offset=0):      # no `strict`
+    def arxiv(q, max_r, y_from, y_to, sort="relevance", offset=0):
         return [article(title="Awake craniotomy", source="arXiv")], 0
     _fake_rows(monkeypatch, {"pubmed": pubmed, "scopus": scopus, "arxiv": arxiv})
     out = A.merged_search("has anyone mapped language during awake craniotomy?",
@@ -336,7 +330,6 @@ def test_merged_search_reports_failures_and_missing_keys_never_as_zero(monkeypat
     assert s["wos"]["status"] == "no key" and s["wos"]["count"] is None
     assert "Web of Science API key" in s["wos"]["error"]
     assert s["arxiv"]["count"] == 1
-    # The long question went to Scopus only; the rest got the keywords.
     assert sent == {"pubmed": "awake craniotomy",
                     "scopus": "has anyone mapped language during awake craniotomy?"}
     assert s["arxiv"]["query"] == "awake craniotomy"
@@ -366,7 +359,7 @@ def test_the_compact_form_has_one_line_per_paper_and_states_failures():
     assert A._first_author({"authors": "García-Núñez D."}) == "García-Núñez"
 
 
-# ── The citation window ─────────────────────────────────────────────────────
+# ── The citation window
 
 def test_the_citation_window_merges_all_three_and_reports_each(client, auth, monkeypatch):
     A.SESSION["articles"] = [article(title="Landmark", doi=LANDMARK)]
@@ -384,7 +377,7 @@ def test_the_citation_window_merges_all_three_and_reports_each(client, auth, mon
                         [{"doi": d, "title": "OC", "year": "2021", "authors": "", "journal": ""}
                          for d in dois])
     data = client.get("/citations/0", headers=auth, base_url=BASE).get_json()
-    assert resolved == ["10.1/oc-only"]                  # the DOI PubMed had is not re-resolved
+    assert resolved == ["10.1/oc-only"]
     assert [c["found_in"] for c in data["citations"]] == [["PubMed"], ["OpenCitations"]]
     assert data["cit_total"] == 2
     assert "cit_dois" not in data
@@ -402,8 +395,7 @@ def test_scopus_out_of_reach_is_said_as_such(monkeypatch):
 
 
 def test_a_scopus_refusal_says_what_scopus_said(monkeypatch):
-    """Found live, 23 Sep 2026: the key may not use REFEID, and Scopus says so in the body.
-    The message must carry that, not guess at the query's syntax."""
+    """The key may not use REFEID, and Scopus says so in the body: the message must carry it."""
     import app
     body = {"service-error": {"status": {"statusCode": "INVALID_INPUT", "statusText":
             "Use of certain field restrictions in the search query is not allowed for this requestor."}}}

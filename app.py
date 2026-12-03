@@ -13,14 +13,7 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
-"""
-MedSearch — Flask backend + native desktop window.
-Author: Riccardo Nevoso
-
-Searches several medical/scientific literature sources in parallel and serves a
-native desktop UI (via pywebview). Results and AI text stream live via
-Server-Sent Events (SSE).
-"""
+"""MedSearch: Flask backend and native window."""
 
 import sys, os, json, re, time, threading, urllib.parse, urllib.request
 import urllib.error, xml.etree.ElementTree as ET
@@ -31,33 +24,23 @@ from pathlib import Path
 from xml.sax.saxutils import escape as escape_xml
 from flask import Flask, render_template, request, Response, jsonify, stream_with_context
 
-LOG_LIMIT = 1_000_000          # bytes; past this the log is set aside as medsearch.log.1
+LOG_LIMIT = 1_000_000          # bytes
 
 def _data_dir() -> Path:
-    """~/.medsearch: the settings, the history, the log. On iOS the app's own
-    Library/Application Support: the root of an app's container is read-only
-    on a device, though the simulator lets the app write there, which hid it:
-    his phone showed the welcome dialog at every launch (19 Oct) because
-    config.json was never written. Exports and saved PDFs go to Documents
-    there, which the Files app shows (UIFileSharingEnabled, ios/pyproject.toml)."""
+    """On iOS the home folder itself is read-only on a real device, though not in the simulator."""
     if sys.platform == "ios":
         return Path.home() / "Library" / "Application Support" / "MedSearch"
     return Path.home() / ".medsearch"
 
 
 def _documents_dir(name: str) -> Path:
-    """~/<name> on the desktop; on iOS the app's Documents folder."""
     if sys.platform == "ios":
         return Path.home() / "Documents"
     return Path.home() / name
 
 
 def _log_file():
-    """~/.medsearch/medsearch.log, for the messages of a MedSearch that has no
-    console to show them (his choice, 30 Sep: the first Windows walk crashed with
-    nothing to read). Added to, not replaced: a second launch handing over to a
-    running MedSearch must not wipe that one's log. Past LOG_LIMIT it is set
-    aside once, so it never grows without end."""
+    """Appended, not replaced: a second launch must not wipe the running copy's log."""
     folder = _data_dir()
     try:
         folder.mkdir(parents=True, exist_ok=True)
@@ -66,26 +49,14 @@ def _log_file():
             try:
                 path.replace(folder / "medsearch.log.1")
             except OSError:
-                pass                       # in use by a running copy: next time
+                pass                       # in use by a running copy
         return open(path, "a", encoding="utf-8", errors="replace", buffering=1)
     except OSError:
         return open(os.devnull, "w", encoding="utf-8", errors="replace")
 
 def _safe_console():
-    """What MedSearch prints must never stop it, and must end up somewhere it
-    can be read.
-
-    On Windows its output can go to a console whose code page has no emoji or
-    arrows (cp1252), and one print of the start message then ended MedSearch
-    before its server was up (seen in the first Windows build, 30 Sep): a
-    character the console cannot show becomes ?. A windowed Windows app starts
-    with no output at all, and pywebview fills that gap with a null file in the
-    same code page, so the gap is filled here first: pywebview only fills a gap
-    it finds.
-
-    The installed app (and any MedSearch with no console) writes to the log
-    file instead. The web server's line per request is left out of it, since
-    an address can carry a search's words; its warnings and errors stay."""
+    """Printing must never stop the app: a Windows console (cp1252) lacks some characters.
+    The log leaves out the web server's request lines: an address can hold a search's words."""
     installed = getattr(sys, "frozen", False)
     log = None
     for name in ("stdout", "stderr"):
@@ -103,24 +74,19 @@ def _safe_console():
         import logging
         logging.getLogger("werkzeug").setLevel(logging.WARNING)
         print(f"\n── MedSearch starting, {datetime.now():%Y-%m-%d %H:%M:%S} ──", file=log)
-        # A crash below Python (the .NET under pywebview on Windows) leaves no
-        # traceback of its own: this writes where each thread was (seen 30 Sep:
-        # a close crashed the first Windows walk with nothing in the log).
+        # A crash below Python (.NET under pywebview) leaves no traceback of its own.
         try:
             faulthandler.enable(file=log, all_threads=True)
         except Exception:
             pass
 
+# Before pywebview loads: it fills a missing stdout with a null file that fails on emoji.
 _safe_console()
 
 import article_windows
 import secrets_store
 import signins
 
-# ── resolve paths so app.py works as a script AND as the installers' build ───
-# PyInstaller puts the bundled data files (templates/, VERSION) in the folder
-# it exposes as sys._MEIPASS; run from source they sit next to this file.
-# RESOURCE_DIR points at whichever holds them.
 if getattr(sys, "frozen", False):
     RESOURCE_DIR = Path(sys._MEIPASS)
     APP_DIR_PATH = Path(sys.executable).parent.resolve()
@@ -134,28 +100,18 @@ sys.path.insert(0, str(BASE_DIR))
 app = Flask(__name__, template_folder=str(BASE_DIR / "templates"),
             static_folder=str(BASE_DIR / "static"))
 
-# ── Request token ────────────────────────────────────────────────────────────
-# The server listens on 127.0.0.1, which every web page open in the user's
-# ordinary browser can also reach. Without a check, any site could POST to
-# /update/apply or spend the user's Anthropic credits through /synthesis. A
-# random per-launch token is rendered into our own page (other origins can't
-# read it) and must accompany every request except the page itself. The token
-# is also written to ~/.medsearch/server_token (0600), so that a second launch
-# can find this copy and hand it its request instead of starting another.
+# Any web page in the user's browser can call 127.0.0.1, but only our own page can read this token.
+# A second launch reads it from ~/.medsearch/server_token (0600) to reach this copy.
 APP_TOKEN = secrets.token_urlsafe(24)
 
-# The installed MedSearch.app, when macOS started MedSearch as that app: it
-# names it in __CFBundleIdentifier. Open at login then goes THROUGH the app, so
-# MedSearch keeps its own name and icon.
+# macOS names the installed app in __CFBundleIdentifier; Open at login goes through that app.
 APP_ID = "com.halbarad.medsearch"
 
 def _app_bundle_id():
     return APP_ID if os.environ.get("__CFBundleIdentifier", "") == APP_ID else ""
 _OPEN_PATHS = ("/", "/ping")
 
-# ══════════════════════════════════════════════════════════════════════════════
-#  CONFIG
-# ══════════════════════════════════════════════════════════════════════════════
+# ── Config ──
 
 CONFIG_DIR  = _data_dir()
 CONFIG_FILE = CONFIG_DIR / "config.json"
@@ -163,17 +119,10 @@ CONFIG_FILE = CONFIG_DIR / "config.json"
 DEFAULTS = {
     "anthropic_api_key": "",
     "openrouter_api_key": "",
-    # Which service the AI features talk to: "anthropic", "openrouter" or
-    # "local" (a model server of the user's own: Ollama, LM Studio...).
-    # The choice is the user's; it is never swapped behind their back.
+    # "anthropic", "openrouter" or "local"
     "ai_provider":      "anthropic",
-    # The models asked for under OpenRouter. The defaults are the same two
-    # Claude models the app uses directly, named the way OpenRouter names
-    # them ("vendor/model"); any model on OpenRouter can be put here.
     "openrouter_model_main": "anthropic/claude-sonnet-5",
     "openrouter_model_fast": "anthropic/claude-haiku-4.5",
-    # The local model: where its server answers, and which model to ask for.
-    # No model chosen means the local AI is not set up yet.
     "local_ai_url":     "http://localhost:11434",
     "local_ai_model":   "",
     "pubmed_api_key":    "",
@@ -183,84 +132,42 @@ DEFAULTS = {
     "ieee_api_key":      "",
     "semantic_scholar_api_key": "",
     "google_books_api_key": "",
-    # Optional: OpenAlex and CORE answer without a key, a key allows more.
     "openalex_api_key":  "",
     "core_api_key":      "",
     "unpaywall_email":   "",
-    # User preference: whether AI features are active (independent of key).
-    # Lets users who don't want AI turn it off even with a key present.
     "ai_enabled":        True,
-    # Optional institutional proxy (EZProxy / OpenAthens). Paywalled-but-
-    # subscribed papers can be opened through the user's library login.
-    # institution_proxies: list of {"label","url"} (+ "openurl", the catalogue
-    # address for books); active_proxy: index into it.
+    # A list of {"label", "url"}, plus "openurl" for books.
     "institution_proxies": [],
     "active_proxy":     0,
-    # The languages searches are narrowed to (two-letter codes, English first),
-    # set under Options; none means any language.
+    # Two-letter codes; none means any language.
     "languages": [],
-    # Library resources: the ready-made ones ticked in Settings (ids from
-    # LIBRARY_RESOURCES) and the user's own, {"name", "url"} with {q} in it.
+    # "on": ids from LIBRARY_RESOURCES; "own": {"name", "url"} with {q} in the url.
     "library_resources": {"on": [], "own": []},
-    # Selected national guideline body (country code, e.g. "it"). Used by the
-    # "National guidelines" button to open the right authority's search.
     "guideline_country": "",
-    # Light, dark or the system's (Settings › Appearance).
     "appearance": "system",
-    # Default source for the menu bar's quick search. One of the source keys
-    # ("pubmed", "guidelines", "scopus", ...) or "all". Set from that menu.
     "default_source": "pubmed",
-    # The databases ticked in the top bar's Databases panel, which MedSearch
-    # starts with. Only the user's own ticks change it (POST /sources).
     "search_sources": ["pubmed"],
-    # The update offer put off with "Later": {"version", "day"}. That version is
-    # offered again from the next day, or when asked for in Settings.
+    # {"version", "day"} put off with "Later": offered again from the next day.
     "update_later": None,
-    # A monthly ceiling in USD for what the AI features may spend, and
-    # whether it applies. With the limit on, spending stops at the amount —
-    # at $0 before the first call (20 Oct: he set 0 and still got summaries,
-    # because 0 then meant "no limit"). A config from before the switch has
-    # no ai_cap_on, and keeps its old reading: an amount above 0 is a limit,
-    # 0 is none. The hard limit belongs in the Anthropic console; this one
-    # is here so the spending is visible and stops before it surprises anyone.
+    # USD a month. With ai_cap_on None, an amount above 0 is a limit and 0 is none.
     "ai_monthly_cap": 0.0,
     "ai_cap_on": None,
-    # Mirror priority order. sci-hub.se was DNS-blocked in Jan 2026, so the
-    # currently-active mirrors come first. We pass the full list to the UI so
-    # users can fall through to a backup if a mirror is unreachable.
     "scihub_mirrors":    ["https://sci-hub.ru", "https://sci-hub.st", "https://sci-hub.ee"],
 }
 
-# The settings that are secrets. They live in the macOS Keychain when it is
-# available (secrets_store.py); the config file then holds everything else.
-# unpaywall_email is deliberately not one: it is an address, shown in full in
-# Settings, and it is what identifies the caller to Unpaywall.
+# Kept in the Keychain when there is one. unpaywall_email is shown in full, so it is not a secret.
 SECRET_KEYS = ("anthropic_api_key", "openrouter_api_key", "pubmed_api_key",
                "scopus_api_key", "scopus_insttoken", "wos_api_key", "ieee_api_key",
                "semantic_scholar_api_key", "openalex_api_key", "core_api_key",
                "google_books_api_key", "zotero_api_key")
 
 
-# THE LIBRARY SETUP TRAVELS WITH THE KEYS (his ask, 20 Oct: the phone showed
-# only UniTN because ASUIT's and FBK's proxy addresses lived in the Mac's
-# config file). Where the keys go to iCloud Keychain (secrets_store.syncs():
-# the iPhone app, and a Mac build signed by the same team), the libraries and
-# the library resources go beside them as ONE item, "library_setup", a JSON
-# with the moment it was saved. Each device keeps that moment in its config
-# file (library_setup_saved). Settled when the page is served and when
-# settings are saved:
-#   - the first time a device meets the item, the two are MERGED (each
-#     library and resource either has), never one thrown away for the other;
-#   - after that the newer wins, the item's coming down, this device's going up;
-#   - a Keychain that does not answer changes nothing.
-# What stays each device's own: which library is active, "Remember sign-in"
-# and the saved sign-ins themselves (a pull never deletes one), the history,
-# and the ticked databases. (The checks it runs the data through are defined
-# later in this file, so the settling waits for the first page.)
+# The library setup syncs as one Keychain item: merged the first time, then the newer one wins.
+# Not synced: the active library, "Remember sign-in", saved sign-ins (a pull never deletes one).
 LIBRARY_SETUP_ITEM = "library_setup"
 _PREDEFINED_LIBRARIES = ("unitn", "asuit", "fbk")    # the page's first three, in order
-_LIBRARY_SETUP = {"sent": None,     # the JSON last written up this run, to skip a repeat
-                  "known": None}    # the setup as last settled, to know a change
+_LIBRARY_SETUP = {"sent": None,     # JSON last written, to skip a repeat
+                  "known": None}    # setup as last settled, to spot a change
 _LIBRARY_LOCK = threading.RLock()
 
 
@@ -286,8 +193,7 @@ def _library_setup_payload(cfg):
 
 
 def _lenient(clean, items):
-    """Each entry checked on its own: one this version cannot read is left
-    out, not the whole setup with it."""
+    """Skips an entry this version can't read, and keeps the rest."""
     out = []
     for item in items if isinstance(items, list) else []:
         try:
@@ -298,8 +204,7 @@ def _lenient(clean, items):
 
 
 def _read_library_setup():
-    """(known, stamp, setup). known is False when the Keychain refused to
-    answer; setup is None when there is no item, or none this can read."""
+    """(known, stamp, setup). known: the Keychain answered. setup: None when missing or unreadable."""
     raw, known = secrets_store.read(LIBRARY_SETUP_ITEM)
     if not known:
         return False, 0, None
@@ -323,7 +228,6 @@ def _read_library_setup():
 
 
 def _write_library_setup(cfg):
-    """The setup up to the Keychain, stamped; True when it is there."""
     payload = _library_setup_payload(cfg)
     if payload == _LIBRARY_SETUP["sent"]:
         return True
@@ -334,16 +238,13 @@ def _write_library_setup(cfg):
 
 
 def _page_order(libs):
-    """The keys in the order the page lists the libraries (app.js
-    buildInstitutions): the three predefined, then the others as saved."""
+    """Must match the order in app.js buildInstitutions."""
     return list(_PREDEFINED_LIBRARIES) + [_library_key(p) for p in libs
                                           if p.get("id") not in _PREDEFINED_LIBRARIES]
 
 
 def _apply_library_setup(cfg, libs, resources):
-    """Put a setup in this device's config, keeping what is the device's
-    own: "Remember sign-in" on a library still there at the same address,
-    and the active library (by which library it is, not by its place)."""
+    """Keeps "Remember sign-in" only if the address is unchanged."""
     before = [p for p in (cfg.get("institution_proxies") or []) if isinstance(p, dict)]
     remembered = {_library_key(p): signins.domain_of(p.get("url") or "")
                   for p in before if p.get("remember_signin") is True}
@@ -367,9 +268,7 @@ def _apply_library_setup(cfg, libs, resources):
 
 
 def _merge_library_setups(mine, theirs):
-    """The first meeting of two devices: everything either has. A library
-    both have keeps this device's entry, with the other's address if this
-    one has none."""
+    """Keeps every library from both; a shared one keeps this device's entry, plus any missing address."""
     libs, index = [], {}
     for p in mine["institution_proxies"]:
         index[_library_key(p)] = len(libs)
@@ -393,14 +292,12 @@ def _merge_library_setups(mine, theirs):
 
 
 def _sync_library_setup(cfg):
-    """Settle the library setup between this device's file and the Keychain
-    item. Says whether cfg changed (so the file wants rewriting)."""
     if not secrets_store.syncs():
         return False
     with _LIBRARY_LOCK:
         known, stamp, setup = _read_library_setup()
         if not known:
-            return False                    # no answer: nothing to go on
+            return False                    # the Keychain did not answer: change nothing
         mine = float(cfg.get("library_setup_saved") or 0)
         local = _library_setup_of(cfg)
         changed = False
@@ -418,8 +315,7 @@ def _sync_library_setup(cfg):
             print(f"  library setup: from the other device ({len(setup['institution_proxies'])} libraries)")
             changed = True
         elif setup is None or stamp < mine:
-            # Nothing there, or something older: this device's goes up —
-            # unless it has never been stamped and holds nothing either.
+            # This device's goes up, unless it is unstamped and empty.
             if not mine:
                 if _library_setup_json(cfg) == _library_setup_json(DEFAULTS):
                     _LIBRARY_SETUP["known"] = _library_setup_json(cfg)
@@ -432,8 +328,6 @@ def _sync_library_setup(cfg):
 
 
 def pull_library_setup():
-    """Settle the setup now (the page is being served), writing the file
-    when anything came down."""
     try:
         with _LIBRARY_LOCK:
             if _sync_library_setup(CONFIG):
@@ -443,9 +337,7 @@ def pull_library_setup():
 
 
 def _config_for_disk(cfg, stored):
-    """What gets written to config.json. A secret is blanked ONLY once the
-    Keychain has confirmed it holds it: a Keychain that is present but refuses
-    (a locked or missing login keychain) must not cost the user their key."""
+    """Blanks a secret only once the Keychain holds it, so a locked Keychain can't lose a key."""
     return {k: ("" if k in stored else v) for k, v in cfg.items()}
 
 
@@ -486,17 +378,11 @@ def load_config():
             cfg.update(json.loads(CONFIG_FILE.read_text()))
         except Exception:
             _keep_damaged(CONFIG_FILE)
-    # Keys come from the Keychain; a key still sitting in the file is one
-    # saved by an older version, so it moves across and is wiped from the file.
     in_keychain = set()
     if secrets_store.available():
         for k in SECRET_KEYS:
             from_file = (cfg.get(k) or "").strip()
-            # THE FILE WINS WHEN IT HAS A VALUE. Storing to the Keychain always
-            # blanks the file, so a secret still in the file was written by a
-            # version that wasn't using the Keychain, or by one that couldn't —
-            # either way it is the newer of the two, and preferring the Keychain
-            # here silently threw away a key the user had just entered.
+            # The file wins: storing to the Keychain blanks it, so a value still there is the newer one.
             if from_file:
                 if secrets_store.set(k, from_file):
                     in_keychain.add(k)
@@ -513,7 +399,6 @@ def load_config():
         v = os.environ.get(e,"")
         if v: cfg[k] = v
     if migrated:
-        # persist the fix so it doesn't keep migrating each launch
         try:
             CONFIG_DIR.mkdir(parents=True, exist_ok=True)
             _write_private(CONFIG_FILE, json.dumps(_config_for_disk(cfg, in_keychain), indent=2))
@@ -527,7 +412,6 @@ def save_config(cfg):
         for k in SECRET_KEYS:
             if secrets_store.set(k, (cfg.get(k) or "").strip()):
                 stored.add(k)
-    # A changed library setup is stamped now and goes up with the keys.
     if secrets_store.syncs():
         try:
             with _LIBRARY_LOCK:
@@ -547,20 +431,11 @@ CONFIG = load_config()
 TIMEOUT = 15
 MAX_RESULTS_DEFAULT = 10
 
-# ── National clinical-guideline bodies ─────────────────────────────────────
-# Per-country official guideline sources. We open these in the built-in browser
-# (no scraping — their sites are JS-driven and/or anti-bot protected). Where the
-# site accepts a query parameter we pre-fill it with {q}; otherwise we open the
-# search/landing page for the user to type into. PubMed's "Guidelines" source
-# already covers anything indexed there; these catch the national PDFs that
-# aren't, and give clinicians the authoritative local source directly.
+# National guideline sites, opened in the browser: JS-driven or anti-bot, so not scraped.
 NATIONAL_GUIDELINE_BODIES = {
     "it": {
         "name": "SNLG — Sistema Nazionale Linee Guida",
         "country": "Italy",
-        # Dedicated SNLG portal (the old /-/snlg path on iss.it is now dead). The
-        # concluded-guidelines section lists downloadable PDFs; search is on-site
-        # (JS-driven), so we open the portal rather than a pre-filled query.
         "url": "https://snlg.iss.it",
         "prefill": False,
     },
@@ -573,8 +448,6 @@ NATIONAL_GUIDELINE_BODIES = {
     "us": {
         "name": "ECRI Guidelines Trust",
         "country": "United States",
-        # The US National Guideline Clearinghouse closed in 2018; ECRI is the
-        # de-facto successor (free account required to view full guidelines).
         "url": "https://guidelines.ecri.org/",
         "prefill": False,
     },
@@ -593,13 +466,10 @@ NATIONAL_GUIDELINE_BODIES = {
 }
 
 
-# ── Auto-update configuration ──────────────────────────────────────────────
-# APP_DIR_PATH is set above (frozen-aware). VERSION ships as a bundled resource,
-# so read it from RESOURCE_DIR; fall back to the app dir for source checkouts.
+# ── Update check ──
 VERSION_FILE    = RESOURCE_DIR / "VERSION"
-# The published files, as raw.githubusercontent.com/<repo>/<commit>/<file>
 GITHUB_RAW = "https://raw.githubusercontent.com/H4lBarAd11/MedSearch"
-# Which commit each branch is at: git's own answer, the first step of a clone
+# Git's own answer to which commit each branch is at.
 GITHUB_REFS = "https://github.com/H4lBarAd11/MedSearch.git/info/refs?service=git-upload-pack"
 
 def get_local_version():
@@ -609,28 +479,18 @@ def get_local_version():
         return "Beta 0"
 
 def _version_tuple(v):
-    """
-    Parse a version string into a comparable tuple, where a real release
-    always sorts ABOVE any beta.
-
-    - 'Beta 6'  → (0, 6)      (betas are pre-1.0 releases)
-    - '1.0'     → (1, 0)
-    - '1.2.3'   → (1, 2, 3)
-
-    This guarantees 1.0 > Beta N for every N, so users on a beta correctly
-    receive the 1.0 update (and never get prompted to 'downgrade' to a beta).
-    """
+    """'1.2.3' → (1, 2, 3) and 'Beta 6' → (0, 6), so a release sorts above every beta."""
     s = str(v).strip()
     nums = re.findall(r"\d+", s)
     if not nums:
         return (0,)
-    # Anything labelled "beta" is a pre-release: prefix a 0 major component.
     if re.search(r"beta", s, re.IGNORECASE):
         return (0,) + tuple(int(n) for n in nums)
     return tuple(int(n) for n in nums)
 
 LOCAL_VERSION = get_local_version()
 
+# ── Journal quartiles ──
 JOURNAL_QUARTILES = {
     "nature":"Q1","science":"Q1","cell":"Q1","the lancet":"Q1","lancet":"Q1",
     "new england journal of medicine":"Q1","nejm":"Q1","jama":"Q1",
@@ -655,15 +515,9 @@ JOURNAL_QUARTILES = {
 def get_quartile(j):
     return JOURNAL_QUARTILES.get((j or "").lower().strip())
 
-# ══════════════════════════════════════════════════════════════════════════════
-#  HTTP HELPERS
-# ══════════════════════════════════════════════════════════════════════════════
+# ── HTTP helpers ──
 
-# A fetch on behalf of a third-party page (the PDF viewer's, _fetch_url_bytes)
-# checks where it goes before it goes; a redirect is checked the same way, or
-# a public address answering "302 → 192.168.x.x" would reach into the
-# hospital network all the same (the sweep, 20 Oct). Only those fetches are
-# guarded: the thread says so while one runs.
+# Set while fetching for a third-party page: a redirect must not reach the local (hospital) network.
 _FETCH_GUARD = threading.local()
 
 class _GuardedRedirects(urllib.request.HTTPRedirectHandler):
@@ -674,22 +528,14 @@ class _GuardedRedirects(urllib.request.HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 def _install_opener(https=None):
-    """The engine's one opener: the guarded redirects, and the certificates
-    a fix below found, when one did."""
     urllib.request.install_opener(urllib.request.build_opener(
         _GuardedRedirects(), *([https] if https else [])))
 
-_HTTPS_HANDLER = None     # set by the two certificate fixes when they apply
+_HTTPS_HANDLER = None     # set by a certificate fix below
 
 
 def _trust_the_macs_certificates():
-    """Every outside call goes through urllib, which checks a server against
-    Python's own list of certificates. Python from python.org comes WITHOUT that
-    list until its "Install Certificates" step is run, which a first install
-    easily misses: then every source "didn't respond" and the update check reads
-    as offline, while the window (WebKit, with the Mac's list) works as usual.
-    So when Python's list is empty, the Mac's root certificates are used instead.
-    Apple's and Homebrew's Pythons have a list and are left alone."""
+    """Python from python.org starts with no certificates: use the Mac's."""
     if sys.platform != "darwin":
         return
     ctx = ssl.create_default_context()
@@ -710,14 +556,8 @@ def _trust_the_macs_certificates():
 _trust_the_macs_certificates()
 
 def _add_the_public_roots_on_windows():
-    """Windows fetches a missing root certificate from Windows Update when its
-    own programs need one (Edge, PowerShell); Python only reads the roots
-    already stored, and a fresh or little-used PC stores few. In the first
-    Windows walk (30 Sep, a Windows 11 with 32 stored) every source "didn't
-    respond" while GitHub, whose root happened to be there, answered. So
-    Windows' stored roots are joined by certifi's copy of Mozilla's list, which
-    each build refreshes. Windows' own stay in: a hospital's network
-    certificates live there."""
+    """A new PC stores few root certificates, and Python reads only those: add certifi's.
+    Keep Windows' own, which can include a hospital network's."""
     if sys.platform != "win32":
         return
     try:
@@ -733,11 +573,10 @@ def _add_the_public_roots_on_windows():
 
 _add_the_public_roots_on_windows()
 
-if _HTTPS_HANDLER is None:           # neither fix applied: the guard alone
+if _HTTPS_HANDLER is None:
     _install_opener()
 
 class _RateLimiter:
-    """Spaces calls to one service evenly across threads."""
     def __init__(self):
         self._lock = threading.Lock()
         self._next = 0.0
@@ -750,13 +589,11 @@ class _RateLimiter:
         if slot > now:
             time.sleep(slot - now)
 
-# Sources now run in parallel, and Cochrane, Guidelines, PubMed and the PMC
-# lookups all hit NCBI. NCBI allows 3 requests/s without a key and 10 with one,
-# and answers 429 beyond that, so every NCBI call shares one limiter.
+# Shared by every NCBI call: 3 requests/s without a key, 10 with one, then 429.
 _NCBI_LIMITER = _RateLimiter()
-# A Semantic Scholar key allows one request a second, across all its uses.
+# One request a second per key.
 _S2_LIMITER = _RateLimiter()
-# Open Library allows one request a second, three to an app that gives a contact.
+# One request a second, three with a contact address.
 _OPENLIBRARY_LIMITER = _RateLimiter()
 
 def _throttle(url):
@@ -769,16 +606,11 @@ def _throttle(url):
         _OPENLIBRARY_LIMITER.wait(2.8 if _contact_email() else 0.9)
 
 def _contact_email():
-    """The user's own address, given as the contact that Unpaywall, Crossref,
-    NCBI and Open Library ask an app for, or None."""
+    """The user's own address, which Unpaywall, Crossref, NCBI and Open Library ask for."""
     return (CONFIG.get("unpaywall_email") or "").strip() or None
 
 def http_get(url, headers=None, timeout=TIMEOUT, error_body=False, data=None, retry=True):
-    """error_body=True also returns what the server said alongside an HTTP error.
-    Opt-in, because most callers read a body as "it worked"; the ones that ask
-    for it check the status first and use the body to say WHY it was refused.
-    `data` (bytes) makes it a POST. A 429 is asked again once, a second later,
-    unless retry=False: the caller then waits by its own rule."""
+    """error_body: a body may come with an HTTP error, so check the status first."""
     req = urllib.request.Request(url, data=data, headers=headers or {
         "User-Agent": "MedSearch/1.0 (academic literature search)"})
     for attempt in (1, 2):
@@ -806,39 +638,22 @@ def fetch_json(url, headers=None, timeout=TIMEOUT, error_body=False, data=None, 
         except Exception: pass
     return None, status
 
-# ══════════════════════════════════════════════════════════════════════════════
-#  DEDUPLICATION
-# ══════════════════════════════════════════════════════════════════════════════
+# ── Deduplication ──
 
 def _norm_text(text):
-    """Letters and digits only, in lower case and without accents, so two
-    spellings of one title compare equal. Letters of every alphabet count:
-    α-synuclein and β-synuclein stay two titles (an a-z filter made them one)."""
+    """Keeps every alphabet's letters: an a-z filter would merge α- and β-synuclein."""
     folded = unicodedata.normalize("NFKD", text or "").casefold()
     return re.sub(r"[\W_]+", "", "".join(c for c in folded if not unicodedata.combining(c)))
 
 def _norm_title(title):
     n = _norm_text(title)
-    return "" if n == "notitle" else n     # _article's placeholder is not a title
+    return "" if n == "notitle" else n     # _article's placeholder
 
-# Where a subtitle begins: "Effect of X: A Randomized Clinical Trial".
 _SUBTITLE = re.compile(r"[:?!]\s|\s[-\u2013\u2014]\s|\.\s")
 
 def _work_keys(a):
-    """
-    One work recorded twice, where neither the DOI nor the whole title agrees.
-    SEEN 2 OCT 2026: OpenAlex kept a university repository's copy of a JAMA
-    trial as a paper of its own, under the repository's DOI, without the PMID,
-    and with the title cut before ": A Randomized Clinical Trial", so it was
-    listed again beside PubMed's.
-
-    The work is the main title (before a subtitle, at least 25 letters, so
-    "Glioblastoma: …" or "Correction to: …" never qualify), the year and the
-    first author's family name. Only a title WITHOUT a subtitle meets one WITH
-    a subtitle: two subtitles that differ ("X: Part I", "X: Part II") are two
-    papers. Returns (the key this record is filed under, the key that finds
-    its other half), or (None, None) when anything is missing.
-    """
+    """For a paper listed with and without its subtitle: (this listing's key, the other listing's key).
+    Different subtitles ("Part I", "Part II") are different papers; short main titles don't count."""
     title = a.get("title") or ""
     main = _norm_title(_SUBTITLE.split(title, maxsplit=1)[0])
     year = str(a.get("year") or "")[:4]
@@ -852,9 +667,7 @@ def _work_keys(a):
     return "sub:" + work, "bare:" + work
 
 def _title_key(a):
-    """The whole title, as two records of one paper share it. Many books share
-    a short title ("Glioma"), so a book's also holds its first author and its
-    year: another edition is another book."""
+    """A book's key adds its first author and year: short titles repeat, and editions differ."""
     title = _norm_title(a.get("title"))
     if not title or not a.get("book"):
         return title
@@ -863,9 +676,7 @@ def _title_key(a):
     return f"{title}|{family}|{str(a.get('year') or '')[:4]}"
 
 def _dedup_keys(a):
-    """What a result is filed under: the DOI (in any case: PubMed keeps the
-    publisher's capitals, Crossref lowercases), the PMID, the whole title
-    (_title_key), and the work (_work_keys)."""
+    """The DOI in lower case: PubMed keeps the publisher's capitals, Crossref does not."""
     keys = []
     doi = (a.get("doi") or "").strip().lower()
     if doi:
@@ -882,8 +693,7 @@ def _dedup_keys(a):
     return keys
 
 def is_duplicate(seen, a):
-    """Whether a result is one already listed: by DOI, PMID or whole title,
-    or as the other half of a work (_work_keys)."""
+    """A key from _work_keys matches only its other half, never itself."""
     _filed, other_half = _work_keys(a)
     return (any(k in seen for k in _dedup_keys(a) if not k.startswith(("bare:", "sub:")))
             or (other_half is not None and other_half in seen))
@@ -909,50 +719,27 @@ def take_retraction(listed, a):
 #  ACCESS RESOLUTION
 # ══════════════════════════════════════════════════════════════════════════════
 
-# WHAT THE INDEXES CALL A PDF IS SOMETIMES A PICTURE (seen 26 Sep). For Elsevier
-# papers Unpaywall, OpenAlex and Europe PMC alike list the graphical abstract
-# (ars.els-cdn.com/content/image/…-fx1_lrg.jpg) as the free PDF, and a paywalled
-# NeuroImage paper was called open on the strength of it. A link to an image is
-# never the article.
+# Unpaywall, OpenAlex and Europe PMC list Elsevier's graphical abstract (a JPEG) as the free PDF.
 _PICTURE = re.compile(r"\.(?:jpe?g|png|gif|webp|tiff?|bmp|svg)$", re.I)
 
 def _is_full_text(url):
-    """False for a link that cannot be the article's text: a picture."""
     try:
         return not _PICTURE.search(urllib.parse.urlparse(url).path)
     except Exception:
         return False
 
 def _best_oa_url(locations, pdf_only=False):
-    """
-    Given a list of Unpaywall oa_location dicts, pick the URL most likely to
-    actually fetch as a PDF. Publisher copies (Elsevier, Wiley, Springer...)
-    frequently 403 a server-side fetch even when the article is open-access,
-    whereas PubMed Central and other repositories serve PDFs reliably. So we
-    rank: PMC/repository PDF > any direct PDF > repository landing > any URL.
-
-    A picture is never a copy. When a location's only link is one, its landing
-    page stands in only if the article carries an open licence (gold, hybrid):
-    without one the free picture was the whole reason it was called open.
-    A DOAJ record is the directory's page about the article, not the article,
-    so it comes last.
-
-    pdf_only (for a book): only a link to a PDF is a copy. The indexes call
-    paid books open on the strength of a landing page, a library catalogue's
-    record, or another book's DOI.
-    """
+    """Repositories first: publishers often 403 a server-side fetch, even of an open article.
+    pdf_only, for a book: indexes call paid books open because of a mere landing page."""
     if not locations:
         return None
-    # Hosts that tend to block automated PDF fetches (deprioritize these)
     blocky = ("sciencedirect", "elsevier", "wiley", "springer", "tandfonline",
               "sagepub", "nature.com", "oup.com", "academic.oup", "cell.com",
               "jamanetwork", "nejm.org", "thelancet")
-    # Hosts that serve PDFs reliably (prioritize these)
     friendly = ("ncbi.nlm.nih.gov", "europepmc", "pmc", "arxiv", "biorxiv",
                 "medrxiv", "ssrn", "researchgate-not", "osf.io", "zenodo",
                 "plos", "frontiersin", "mdpi", "hindawi", "biomedcentral",
                 ".edu", "repository", "repec")
-    # Directories: their page only points to the text
     directories = ("doaj.org",)
 
     def host_of(u):
@@ -964,6 +751,7 @@ def _best_oa_url(locations, pdf_only=False):
         url = None if pdf_only else loc.get("url")
         if pdf and not _is_full_text(pdf): pdf = None
         if url and not _is_full_text(url): url = None
+        # Without a licence, the picture is the only reason the article is called open.
         if not (pdf or url) and loc.get("license") and not pdf_only:
             url = loc.get("url_for_landing_page")
         target = pdf or url
@@ -971,11 +759,11 @@ def _best_oa_url(locations, pdf_only=False):
             return (-999, None)
         h = host_of(target)
         s = 0
-        if pdf: s += 10                                  # direct PDF beats landing
-        if any(f in h for f in friendly): s += 20        # reliable host
-        if any(b in h for b in blocky):   s -= 15        # likely to 403
+        if pdf: s += 10
+        if any(f in h for f in friendly): s += 20
+        if any(b in h for b in blocky):   s -= 15
         if any(h == d or h.endswith("." + d) for d in directories): s -= 30
-        if loc.get("host_type") == "repository": s += 5  # repos > publishers
+        if loc.get("host_type") == "repository": s += 5
         if loc.get("version") == "publishedVersion": s += 1
         return (s, target)
 
@@ -986,7 +774,6 @@ def _best_oa_url(locations, pdf_only=False):
     return None
 
 def _openalex_locations(work):
-    """An OpenAlex work's open locations, in Unpaywall's shape for _best_oa_url."""
     out = []
     for loc in work.get("locations") or []:
         if not loc.get("is_oa"):
@@ -1000,15 +787,8 @@ def _openalex_locations(work):
     return out
 
 def check_oa(doi, book=False):
-    """
-    Find a free full-text URL for a DOI. Tries Unpaywall first (preferring an OA
-    copy that will actually fetch — PMC/repository over publisher, which often
-    403s); falls back to OpenAlex when Unpaywall can't answer. Both answers are
-    ranked by _best_oa_url, for a book only its PDFs. Returns URL or None.
-    """
     if not doi:
         return None
-    # ── Unpaywall ──────────────────────────────────────────────────────────
     email = (CONFIG.get("unpaywall_email") or "").strip()
     unpaywall_answered = False
     if email:
@@ -1017,15 +797,13 @@ def check_oa(doi, book=False):
         if data is not None and status == 200:
             unpaywall_answered = True
             if data.get("is_oa"):
-                # Consider ALL oa locations, not just best_oa_location, so we can
-                # pick a repository/PMC copy that fetches without a 403.
+                # Not only best_oa_location: it may be a publisher's copy that 403s.
                 locs = data.get("oa_locations") or []
                 if not locs and data.get("best_oa_location"):
                     locs = [data["best_oa_location"]]
                 u = _best_oa_url(locs, pdf_only=book)
                 if u:
                     return u
-    # ── OpenAlex fallback ──────────────────────────────────────────────────
     if not unpaywall_answered:
         data2, _ = fetch_json(f"https://api.openalex.org/works/doi:{urllib.parse.quote(doi)}")
         if data2:
@@ -1033,7 +811,6 @@ def check_oa(doi, book=False):
     return None
 
 def _pmc_pdf_url(pmcid):
-    """Build the direct PMC PDF URL from a PMC id (with or without the 'PMC' prefix)."""
     if not pmcid:
         return None
     p = str(pmcid).strip()
@@ -1043,14 +820,11 @@ def _pmc_pdf_url(pmcid):
         p = "PMC" + p
     return f"https://pmc.ncbi.nlm.nih.gov/articles/{p}/pdf/"
 
-# PMC answers programs with a proof-of-work JavaScript page, never the PDF, so a
-# server-side fetch of a PMC link cannot succeed. NCBI publishes the open-access
-# subset on AWS for exactly this; each article sits under PMCnnn.<version>/.
+# PMC sends programs a puzzle page (proof of work), never the PDF; NCBI's open copies are here.
 PMC_OPENDATA = "https://pmc-oa-opendata.s3.amazonaws.com"
 _PMC_ARTICLE = re.compile(r"^/(?:pmc/)?articles/(?:PMC)?(\d+)(?:/|$)", re.I)
 
 def _pmc_id_of(url):
-    """The PMC id a PMC article or PDF link points at, or None for any other URL."""
     u = urllib.parse.urlparse(url)
     if (u.hostname or "").lower() not in ("pmc.ncbi.nlm.nih.gov", "www.ncbi.nlm.nih.gov",
                                            "ncbi.nlm.nih.gov"):
@@ -1059,7 +833,6 @@ def _pmc_id_of(url):
     return f"PMC{m.group(1)}" if m else None
 
 def _pmc_opendata_pdf(pmcid):
-    """The dataset's PDF of the latest version of `pmcid`, or None if it is not there."""
     listing, _ = _fetch_url_bytes(f"{PMC_OPENDATA}/?list-type=2&prefix={pmcid}.&delimiter=/",
                                   timeout=15)
     versions = [int(v) for v in re.findall(rf"<Prefix>{pmcid}\.(\d+)/</Prefix>",
@@ -1070,12 +843,7 @@ def _pmc_opendata_pdf(pmcid):
     return f"{PMC_OPENDATA}/{pmcid}.{v}/{pmcid}.{v}.pdf"
 
 def pmcids_for_dois(dois):
-    """
-    Resolve DOIs to PubMed Central ids with ONE call to NCBI's ID Converter
-    (it takes up to 200 ids at once). PMC membership means a free full text
-    exists even when the publisher's copy is paywalled. Returns {doi_lower:
-    pmcid}; DOIs not in PMC are absent. Fails soft to {}.
-    """
+    """{doi_lower: pmcid} for those in PMC; NCBI takes up to 200 ids a call."""
     dois = [d for d in dict.fromkeys(d.strip() for d in dois if d)][:200]
     if not dois:
         return {}
@@ -1083,7 +851,6 @@ def pmcids_for_dois(dois):
            f"?ids={urllib.parse.quote(','.join(dois))}&format=json&tool=medsearch")
     if _contact_email():
         url += f"&email={urllib.parse.quote(_contact_email())}"
-    # Short timeout: optional enrichment must never hold up the search.
     data, status = fetch_json(url, timeout=8)
     out = {}
     if data and status == 200:
@@ -1092,13 +859,10 @@ def pmcids_for_dois(dois):
                 out[rec["doi"].lower()] = rec["pmcid"]
     return out
 
-# Crossref records retraction notices (including the Retraction Watch database)
-# as works that "update" the original DOI. Expressions of concern are flagged
-# separately: they are a warning, not a retraction.
+# Crossref lists a retraction notice as a work that "updates" the DOI.
 _RETRACTING_UPDATES = {"retraction", "withdrawal", "removal"}
 
 def retraction_status(doi):
-    """Return "retracted", "concern" or None for a DOI, via Crossref. Fails soft."""
     if not doi:
         return None
     url = (f"https://api.crossref.org/works?filter=updates:{urllib.parse.quote(doi)}"
@@ -1121,16 +885,11 @@ def retraction_status(doi):
                 flag = "concern"
     return flag
 
-# ── Per-DOI enrichment cache (survives restarts) ─────────────────────────────
-# Open-access location, PMC id and retraction status are looked up per DOI on
-# every search; caching them makes repeated and "load more" searches fast.
-# Entries expire after a few days so newly-freed or newly-retracted papers show.
+# Entries expire, so newly freed or newly retracted papers show.
 DOI_CACHE_FILE = CONFIG_DIR / "doi_cache.json"
 _DOI_CACHE_TTL = 3 * 24 * 3600
 _DOI_CACHE_MAX = 5000
-# The rules an entry was chosen by. An entry from older rules is looked up
-# again: before 2, a picture could be cached as the open copy (1.26); before
-# 3, a book's landing page, which is no copy of it (2.2).
+# Raise it when the rules change: entries made by older rules are then looked up again.
 _DOI_CACHE_RULES = 3
 _DOI_CACHE_LOCK = threading.Lock()
 
@@ -1168,17 +927,10 @@ def save_doi_cache():
     except Exception:
         pass
 
-# One shared pool for the per-article lookups. Source threads submit here and
-# wait; the lookups themselves never submit, so the pool cannot deadlock.
+# The lookups never submit to this pool, so it cannot deadlock.
 _ENRICH_POOL = concurrent.futures.ThreadPoolExecutor(max_workers=12)
 
 def enrich_access(articles):
-    """
-    Fill access_kind / access_link / retraction on each article, in parallel.
-    Articles that already carry access_kind (e.g. PubMed ones with a PMC id)
-    keep it but still get the retraction check. Order of preference for the
-    link: Unpaywall/OpenAlex open copy → PubMed Central → the DOI itself.
-    """
     todo = []
     for a in articles:
         doi = a.get("doi")
@@ -1198,9 +950,7 @@ def enrich_access(articles):
 
     need_oa = [a for a in todo if a.get("access_kind") is None]
     oa_f  = {_ENRICH_POOL.submit(check_oa, a["doi"], bool(a.get("book"))): a for a in need_oa}
-    # PubMed records already say "Retracted Publication" themselves, and a
-    # Crossref call costs ~2 s, so Crossref is asked only about papers from
-    # sources that carry no retraction data (Scopus, Web of Science).
+    # A Crossref call costs ~2 s, and PubMed already marks retractions.
     ret_f = {_ENRICH_POOL.submit(retraction_status, a["doi"]): a for a in todo
              if not a.get("pmid")}
     for fut, a in oa_f.items():
@@ -1225,24 +975,15 @@ def enrich_access(articles):
     return articles
 
 def scihub_links(doi):
-    """Return [primary_url, ...alternates] for a DOI, or [] if no DOI."""
     if not doi: return []
     mirrors = CONFIG.get("scihub_mirrors") or DEFAULTS["scihub_mirrors"]
     return [f"{m}/{doi}" for m in mirrors]
 
-# ══════════════════════════════════════════════════════════════════════════════
-#  AI
-# ══════════════════════════════════════════════════════════════════════════════
+# ── AI ──
 
 ANTHROPIC_URL = "https://api.anthropic.com/v1/messages"
 OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
 
-# The AI features can talk to Anthropic directly, or through OpenRouter, which
-# fronts many models behind one key. Each provider says where its calls go,
-# which setting holds its key, and how the key is sent; the adapters below
-# turn our request into the provider's shape and its reply back into ours.
-# Inside MedSearch a request is written in Anthropic's shape (system blocks,
-# thinking, cache_control) and translated on the way out.
 PROVIDERS = {
     "anthropic": {
         "label": "Anthropic",
@@ -1256,49 +997,30 @@ PROVIDERS = {
         "url": OPENROUTER_URL,
         "key": "openrouter_api_key",
         "auth": ("authorization", "Bearer {key}"),
-        # OpenRouter asks an app to say which app it is; both are optional.
         "headers": {"HTTP-Referer": "https://github.com/H4lBarAd11/MedSearch",
                     "X-Title": "MedSearch"},
     },
-    # The user's own server: no key, and the address is a setting (local_ai_url).
+    # No key; its address is local_ai_url.
     "local": {"label": "Local model", "url": None, "key": None,
               "auth": None, "headers": {}},
 }
 
-# The long-form work (synthesis, Explain, the assistant) uses Sonnet; the
-# per-article one-liners and the suggested questions are short, high-volume
-# jobs, so they use Haiku. A 7-source search makes ~70 one-liner calls.
 MODEL_MAIN = "claude-sonnet-5"
 MODEL_FAST = "claude-haiku-4-5"
-# Under OpenRouter the same models are named "vendor/model", with a dot in the
-# version where Anthropic writes a hyphen (anthropic/claude-haiku-4.5): the
-# hyphen form is no model there, and every one-liner failed with it.
+# OpenRouter puts a dot in the version: the hyphen form is no model there.
 OPENROUTER_MODEL_MAIN = "anthropic/claude-sonnet-5"
 OPENROUTER_MODEL_FAST = "anthropic/claude-haiku-4.5"
-# Sonnet 5 thinks by default. These are short reading tasks where the extra
-# latency and output spend buy nothing, so it is switched off for them. It is
-# an Anthropic-only field, and is dropped for the other provider.
+# Anthropic only: Sonnet 5 thinks by default, which short tasks don't need.
 _NO_THINKING = {"thinking": {"type": "disabled"}}
 
-# ── What the AI spends ──────────────────────────────────────────────────────
-# Every reply states how many tokens it used; these are the published
-# per-million-token prices for the two models above (USD, June 2026: Sonnet 5
-# $2/$10, Haiku 4.5 $1/$5). The assistant caches its context, and cached tokens
-# are not billed at the input rate: writing a cache entry costs 1.25x the input
-# rate, reading one 0.1x. A model we don't price is still counted, with its
-# tokens recorded and no cost added — a number that is wrong is worse than one
-# that is missing.
-# OpenRouter asks the same prices for the same two models under their
-# "vendor/model" names, so they are priced here too. Better still, OpenRouter
-# says what each call cost, and that figure is the one we use (see
-# record_usage): the prices are only a stand-in.
-_PRICES = {                      # model -> (input $/1M, output $/1M)
+# AI spending: a model with no price here is counted at no cost.
+_PRICES = {                      # input, output: USD per million tokens
     "claude-sonnet-5": (2.00, 10.00),
     "claude-haiku-4-5": (1.00, 5.00),
     "anthropic/claude-sonnet-5": (2.00, 10.00),
     "anthropic/claude-haiku-4.5": (1.00, 5.00),
 }
-_CACHE_WRITE_RATE, _CACHE_READ_RATE = 1.25, 0.10
+_CACHE_WRITE_RATE, _CACHE_READ_RATE = 1.25, 0.10     # times the input price
 USAGE_FILE = CONFIG_DIR / "usage.json"
 _USAGE_LOCK = threading.Lock()
 
@@ -1313,9 +1035,6 @@ def _empty_usage():
 
 
 def load_usage():
-    """This month's spend. A new month starts from zero; last month's total is
-    not kept — this exists to answer "what is this costing me", not to be an
-    accounting record."""
     try:
         data = json.loads(USAGE_FILE.read_text())
         if isinstance(data, dict) and data.get("month") == _this_month():
@@ -1327,12 +1046,7 @@ def load_usage():
 
 def record_usage(model, feature, input_tokens, output_tokens,
                  cache_write_tokens=0, cache_read_tokens=0, cost=None):
-    """Add one call to this month's total. Never raises: a failure to write the
-    tally must not break the feature the user asked for.
-
-    `cost` is what the provider itself said the call cost, when it says so
-    (OpenRouter does). It is the truest figure there is, so it is used as it
-    comes; without it the call is priced from the model's published rates."""
+    """Never raises: a failed tally must not break the feature. cost: the provider's own figure."""
     try:
         with _USAGE_LOCK:
             u = load_usage()
@@ -1351,9 +1065,7 @@ def record_usage(model, feature, input_tokens, output_tokens,
             u["output_tokens"] += int(output_tokens or 0)
             u["calls"][feature] = u["calls"].get(feature, 0) + 1
             CONFIG_DIR.mkdir(parents=True, exist_ok=True)
-            # Written aside and moved into place: a limit check reading it
-            # meanwhile sees the old total or the new, never a half-written
-            # file it would take for "nothing spent" (the sweep, 20 Oct).
+            # Renamed into place: the limit check would read a half-written file as "nothing spent".
             tmp = USAGE_FILE.with_name(USAGE_FILE.name + ".tmp")
             tmp.write_text(json.dumps(u, indent=2))
             os.replace(tmp, USAGE_FILE)
@@ -1363,7 +1075,6 @@ def record_usage(model, feature, input_tokens, output_tokens,
 
 
 def ai_cap_amount():
-    """The amount in the limit field, in USD, whether or not the limit is on."""
     try:
         return max(0.0, float(CONFIG.get("ai_monthly_cap") or 0))
     except Exception:
@@ -1372,19 +1083,18 @@ def ai_cap_amount():
 
 def ai_cap_on():
     on = CONFIG.get("ai_cap_on")
-    if on is None:                  # before the switch, the amount alone said it
+    if on is None:                  # an older config: the amount alone decides
         return ai_cap_amount() > 0
     return bool(on)
 
 
 def ai_cap():
-    """The monthly ceiling in USD, or None for no ceiling. $0 is a ceiling:
-    nothing may be spent."""
+    """USD, or None for no ceiling; $0 is a ceiling."""
     return ai_cap_amount() if ai_cap_on() else None
 
 
 def ai_over_cap():
-    if ai_provider() == "local":      # free, so a spending limit has nothing to stop
+    if ai_provider() == "local":      # free
         return False
     cap = ai_cap()
     return cap is not None and load_usage()["cost"] >= cap
@@ -1400,8 +1110,7 @@ def _over_cap_message():
 
 
 def ai_provider():
-    """The service the AI features talk to. It is the user's own choice: a
-    provider whose key is missing is not quietly swapped for another one."""
+    """Never swapped for another when its key is missing: the choice is the user's."""
     p = str(CONFIG.get("ai_provider") or "").strip().lower()
     return p if p in PROVIDERS else "anthropic"
 
@@ -1409,13 +1118,10 @@ def _provider():
     return PROVIDERS[ai_provider()]
 
 def _ai_key():
-    """The key of the provider in use, if there is one (a local model has none)."""
     setting = _provider()["key"]
     return (CONFIG.get(setting) or "").strip() if setting else ""
 
 def ai_ready():
-    """Whether the provider in use is set up: a key, or for a local model the
-    model to ask for."""
     if ai_provider() == "local":
         return bool(_ai_model("main"))
     return bool(_ai_key())
@@ -1426,8 +1132,6 @@ def _not_ready_message():
     return f"No API key set. Add your {_provider()['label']} key in Settings."
 
 def _ai_model(role):
-    """The model to ask for under the provider in use: "main" for the long-form
-    work, "fast" for the short, high-volume one."""
     if ai_provider() == "local":
         return (CONFIG.get("local_ai_model") or "").strip()
     if ai_provider() == "openrouter":
@@ -1439,17 +1143,12 @@ def _ai_model(role):
     return MODEL_MAIN if role == "main" else MODEL_FAST
 
 def ai_active():
-    """AI runs only when it is set up AND the user hasn't switched AI off."""
     return ai_ready() and CONFIG.get("ai_enabled", True)
 
 def _sse(obj):
     return "data: " + json.dumps(obj) + "\n\n"
 
 def _ai_request(payload):
-    """Our request in the provider's shape. We write requests in Anthropic's
-    shape inside MedSearch; OpenRouter speaks OpenAI's, so the system prompt
-    becomes a message of its own and the Anthropic-only fields (thinking, the
-    cache marker) are dropped."""
     if ai_provider() != "openrouter":
         return dict(payload)
     return _openai_request(payload)
@@ -1469,8 +1168,6 @@ def _openai_request(payload):
     return out
 
 def _ai_open(payload, timeout):
-    """Open the connection to the provider and send the request. The one place
-    a call leaves MedSearch."""
     p = _provider()
     header, template = p["auth"]
     headers = {"content-type": "application/json", header: template.format(key=_ai_key())}
@@ -1480,7 +1177,6 @@ def _ai_open(payload, timeout):
     return urllib.request.urlopen(req, timeout=timeout)
 
 def _api_error_text(e):
-    """A plain-language message for an HTTPError from the AI provider."""
     try: detail = e.read().decode(errors="replace")
     except Exception: detail = ""
     label = _provider()["label"]
@@ -1499,9 +1195,6 @@ def _api_error_text(e):
     return msg
 
 def _ai_usage(data):
-    """(input, output, cache_write, cache_read, cost) out of what the provider
-    reports it used. Anthropic counts its own tokens; OpenRouter counts the
-    model's and, better still, says what the call cost."""
     u = data.get("usage") or {}
     if ai_provider() == "openrouter":
         details = u.get("prompt_tokens_details") or {}
@@ -1518,14 +1211,12 @@ def _ai_usage(data):
             None)
 
 def _ai_refused(data):
-    """Whether the model declined the request."""
     if ai_provider() == "openrouter":
         choices = data.get("choices") or []
         return bool(choices and (choices[0].get("message") or {}).get("refusal"))
     return data.get("stop_reason") == "refusal"
 
 def _ai_reply_text(data):
-    """The text of a finished reply, whichever provider it came from."""
     if ai_provider() == "openrouter":
         choices = data.get("choices") or []
         if choices:
@@ -1534,24 +1225,18 @@ def _ai_reply_text(data):
     return "".join(b.get("text", "") for b in data.get("content", [])
                    if b.get("type") == "text").strip()
 
-# ── The local model ─────────────────────────────────────────────────────────
-# A model server of the user's own (issue #4). Ollama is spoken to in its own
-# language, because only there can MedSearch say how much text the model must
-# be able to read at once. Ollama's default is small, and it drops the start of
-# a longer request without a word: a synthesis would then leave out papers and
-# look complete. Every other server (LM Studio, llama.cpp, vLLM) is spoken to
-# in OpenAI's language, which they share.
+# Local model. Ollama silently drops the start of a long request unless told a context size,
+# which only its own API takes; other servers get OpenAI's.
 LOCAL_AI_URL = DEFAULTS["local_ai_url"]
 _LOCAL_CTX_SIZES = (16384, 32768)    # few sizes: a new one makes Ollama reload the model
-_LOCAL_THINKING_ROOM = 1024          # a model that may think anyway needs room beyond its answer
-_LOCAL_ALWAYS_THINKS_ROOM = 4096     # and one that always does needs more
-_LOCAL_TIMEOUT = 600                 # loading a model and reading a long request take time
+_LOCAL_THINKING_ROOM = 1024          # tokens: some models think anyway
+_LOCAL_ALWAYS_THINKS_ROOM = 4096
+_LOCAL_TIMEOUT = 600                 # seconds
 _LOCAL_KIND = {}                     # address -> (when asked, kind or None)
-_LOCAL_INFO = {}                     # (address, model) -> what Ollama says about the model
+_LOCAL_INFO = {}                     # (address, model) -> _local_info
 
 
 def clean_local_url(url):
-    """The server's address as MedSearch keeps it. Raises ValueError."""
     url = str(url or "").strip()
     if not url:
         return LOCAL_AI_URL
@@ -1576,8 +1261,7 @@ def _local_url():
         return LOCAL_AI_URL
 
 def _local_open(url, body=None, timeout=10):
-    """Ask the local server. One on this computer or its network is reached
-    directly, never through a web proxy."""
+    """A private address is reached directly, never through a web proxy."""
     req = urllib.request.Request(
         url, data=None if body is None else json.dumps(body).encode(),
         headers={"content-type": "application/json"}, method="GET" if body is None else "POST")
@@ -1597,8 +1281,7 @@ def _local_unreachable(base):
             "on) and try again, or correct the address in Settings.")
 
 def _local_kind(base):
-    """"ollama" or "openai". The answer is kept a minute, a failure less: a
-    search asks for dozens of summaries, and they must not each wait."""
+    """Remembers failures too, so a search's dozens of summaries don't each wait."""
     when, kind = _LOCAL_KIND.get(base, (0, None))
     age = time.time() - when
     if age < (60 if kind else 15):
@@ -1609,7 +1292,6 @@ def _local_kind(base):
         kind = "ollama" if isinstance(_local_json(base + "/api/version", timeout=5)
                                       .get("version"), str) else "openai"
     except urllib.error.HTTPError as e:
-        # It answers, but this is no Ollama page: another kind of server.
         kind = "openai" if e.code in (400, 401, 403, 404, 405, 501) else None
     except ValueError:                  # a page, not JSON
         kind = "openai"
@@ -1621,9 +1303,8 @@ def _local_kind(base):
     return kind
 
 def local_models(base):
-    """The chat models the server offers: [{"name", "online"}]. An online one
-    is listed by Ollama but runs on Ollama's own servers. Raises RuntimeError."""
-    _LOCAL_KIND.pop(base, None)         # the user is asking now: no remembered failure
+    """An "online" model runs on Ollama's own servers. Raises RuntimeError."""
+    _LOCAL_KIND.pop(base, None)         # the user asks again: forget a kept failure
     kind = _local_kind(base)
     try:
         if kind == "ollama":
@@ -1643,27 +1324,23 @@ def local_models(base):
             if n and "embed" not in n.lower()]
 
 def _local_info(base, model):
-    """(the most tokens the model can read, whether it can think, whether it
-    always does), from Ollama."""
+    """(most tokens it can read, can think, always thinks)"""
     key = (base, model)
     if key not in _LOCAL_INFO:
         try:
             d = _local_json(base + "/api/show", {"model": model})
         except Exception:
-            return None, True, False    # not known: asked again next time
+            return None, True, False    # not kept: asked again next time
         most = next((v for k, v in (d.get("model_info") or {}).items()
                      if k.endswith(".context_length") and isinstance(v, int)), None)
-        # A model whose only choice is to think (qwen3:4b): told not to, it
-        # thinks all the same, and Ollama then hands its thinking over as part
-        # of the answer. Let it think, and the two come apart.
+        # Some models think even when told not to, and Ollama then mixes it into the answer.
         values = (d.get("thinking") or {}).get("values") or []
         _LOCAL_INFO[key] = (most, "thinking" in (d.get("capabilities") or []),
                             True in values and False not in values)
     return _LOCAL_INFO[key]
 
 def _estimate_tokens(messages):
-    """On the high side: three letters a token where English runs to about
-    four, and one each for letters outside ASCII."""
+    """High on purpose: 3 ASCII letters a token (English is about 4), 1 for any other letter."""
     n = 0
     for m in messages:
         text = m.get("content") or ""
@@ -1675,7 +1352,6 @@ _LOCAL_TOO_LONG = ("This is too much text for the local model to read at once. "
                    "Use fewer results, or a model that can read more.")
 
 def _lmstudio_context(base, model):
-    """How much LM Studio loaded the model to read, when it says so."""
     try:
         for m in _local_json(base + "/api/v1/models", timeout=5).get("models") or []:
             if m.get("key") != model and model not in [
@@ -1690,8 +1366,7 @@ def _lmstudio_context(base, model):
     return None
 
 def _local_request(payload):
-    """(address, body, kind, most tokens the answer needs) for a local call.
-    Raises RuntimeError when the text can't all be read."""
+    """(address, body, kind). RuntimeError when the text can't all be read."""
     base = _local_url()
     kind = _local_kind(base)
     body = _openai_request(payload)
@@ -1708,7 +1383,7 @@ def _local_request(payload):
         return base + "/api/chat", {
             "model": body.get("model"), "messages": body["messages"],
             "stream": bool(body.get("stream")), "think": always,
-            # Refuse rather than cut: never an answer from part of the text.
+            # Refuse rather than answer from part of the text.
             "truncate": False, "shift": False,
             "options": {"num_ctx": size, "num_predict": answer}}, kind
     answer += _LOCAL_THINKING_ROOM
@@ -1756,7 +1431,6 @@ class _ThinkFilter:
                 self.held = self.held[at + len(tag):]
                 self.inside = not self.inside
                 continue
-            # Keep back what may be the start of a tag.
             keep = 0 if last else next((n for n in range(len(tag) - 1, 0, -1)
                                         if self.held.endswith(tag[:n])), 0)
             cut = len(self.held) - keep
@@ -1766,7 +1440,6 @@ class _ThinkFilter:
             return out
 
 def _local_piece(data, kind):
-    """(text, finish reason, tokens in, tokens out) of a reply or part of one."""
     if kind == "ollama":
         return ((data.get("message") or {}).get("content") or "", data.get("done_reason"),
                 int(data.get("prompt_eval_count") or 0), int(data.get("eval_count") or 0))
@@ -1793,22 +1466,18 @@ def _local_text(payload, feature):
     text, _why, used_in, used_out = _local_piece(data, kind)
     record_usage(payload.get("model"), feature, used_in, used_out, cost=0.0)
     text = _ThinkFilter().feed(text, last=True)
-    # Some servers leave out the opening tag: what is before the end of the
-    # thinking is thinking all the same.
+    # Some servers leave out the opening tag.
     return text.rpartition("</think>")[2].strip()
 
 def _lines_or_pause(ask, pause=10):
-    """The lines of the reply `ask` opens, as they come, and None for each
-    `pause` seconds without one: reading a long request can take a local model
-    a minute, before it answers at all, and a page that hears nothing that long
-    gives up."""
+    """Yields None after each `pause` silent seconds, or the page would give up waiting."""
     q, stop = queue.Queue(), threading.Event()
     def read():
         try:
             with ask() as r:
                 for line in r:
                     if stop.is_set():
-                        return          # leaving closes the reply, which stops the model
+                        return          # closing the reply stops the model
                     q.put(("line", line))
             q.put(("end", None))
         except Exception as e:
@@ -1881,7 +1550,6 @@ def _local_stream(payload, feature):
     yield _sse({"type": "done"})
 
 def ai_text(payload, timeout=30, feature="other"):
-    """One non-streaming call; returns the reply text. Raises RuntimeError."""
     if not ai_ready():
         raise RuntimeError(_not_ready_message())
     if ai_over_cap():
@@ -1903,10 +1571,6 @@ def ai_text(payload, timeout=30, feature="other"):
     return _ai_reply_text(data)
 
 def ai_stream(payload, timeout=120, feature="other"):
-    """
-    Stream one call as our own SSE events: {"type":"chunk"} per text delta,
-    {"type":"error"} on failure, and always a final {"type":"done"}.
-    """
     if not ai_ready():
         yield _sse({"type": "error", "text": _not_ready_message()})
         yield _sse({"type": "done"})
@@ -1923,8 +1587,6 @@ def ai_stream(payload, timeout=120, feature="other"):
     if ai_provider() == "local":
         yield from _local_stream(payload, feature)
         return
-    # The tokens are reported in two places: the input count when the message
-    # starts, the output count as it ends.
     used_in = used_out = used_cache_write = used_cache_read = 0
     cost = None
     try:
@@ -1935,14 +1597,12 @@ def ai_stream(payload, timeout=120, feature="other"):
                     if not line.startswith("data:"):
                         continue
                     body = line[5:].strip()
-                    if body == "[DONE]":          # OpenRouter's end of the stream
+                    if body == "[DONE]":
                         break
                     try: ev = json.loads(body)
                     except Exception: continue
                     if ai_provider() == "openrouter":
-                        # OpenRouter's stream is OpenAI's: the text sits in
-                        # choices[].delta.content, and the usage comes in the
-                        # last message, which carries no choices.
+                        # The usage comes in the last message, which has no choices.
                         if ev.get("error"):
                             msg = (ev["error"] or {}).get("message") or "The AI service reported an error."
                             yield _sse({"type": "error", "text": msg})
@@ -1987,10 +1647,7 @@ def ai_stream(payload, timeout=120, feature="other"):
         except Exception as e:
             yield _sse({"type": "error", "text": f"Request failed: {e}"})
     finally:
-        # Counted however the stream ends: a page that stops it (Stop, or
-        # closing Explain) closes this generator at a yield, and what was
-        # already spent must still reach the meter and the limit (the sweep,
-        # 20 Oct: it never did).
+        # Stopping the stream closes this generator at a yield: what it spent must still count.
         if used_in or used_out or used_cache_read or used_cache_write:
             record_usage(payload.get("model"), feature, used_in, used_out,
                          used_cache_write, used_cache_read, cost=cost)
@@ -2009,7 +1666,6 @@ def ai_oneliner(title, abstract):
                        feature="summaries")
         return re.sub(r"\s*[(\[]\s*\d+\s+words?\s*[)\]]\.?\s*$", "", text or "", flags=re.I) or None
     except Exception:
-        # one-liners fail silently (don't spam errors per article); synthesis surfaces them
         return None
 
 _SYNTHESIS_ABSTRACTS = 60000          # characters of abstracts in one synthesis
@@ -2032,7 +1688,6 @@ def _fit_abstracts(abstracts, room):
     return [t if len(t) <= most else t[:most] + " [cut here]" for t in abstracts]
 
 def ai_synthesis_stream(query, articles):
-    """Generator that yields SSE chunks for the synthesis."""
     if not articles:
         yield _sse({"type": "error", "text": "No articles."})
         yield _sse({"type": "done"})
@@ -2082,19 +1737,9 @@ def ai_explain_stream(article):
                           "messages": [{"role": "user", "content": prompt}]},
                          timeout=120, feature="explanations")
 
-# ══════════════════════════════════════════════════════════════════════════════
-#  AI ASSISTANT  (content-aware clinical chat, grounded in current results)
-# ══════════════════════════════════════════════════════════════════════════════
+# ── AI assistant ──
 
 def _articles_context(articles, limit=80, abstract_chars=200):
-    """Build a compact text digest of the current results for grounding.
-
-    Every loaded result is listed (up to `limit`) so the assistant can answer
-    "which of these…" about the whole list, not just the first page. Each
-    line is title + one-liner; the abstract excerpt is only a fallback when no
-    one-liner exists. The block is prompt-cached, so later turns in the same
-    conversation read it at a fraction of the cost.
-    """
     if not articles:
         return "(No search results are currently loaded.)"
     parts = []
@@ -2130,12 +1775,7 @@ ASSISTANT_SYSTEM = (
 )
 
 def assistant_chat_stream(messages, query, articles):
-    """Stream a chat completion grounded in current results. `messages` is the
-    running conversation [{role, content}, ...] from the client.
-
-    The article context sits in its own cached system block, so subsequent
-    turns in the same conversation pay ~10x less for it.
-    """
+    """The results sit in a cached block, ~10x cheaper on later turns."""
     context = _articles_context(articles)
     system_blocks = [
         {"type": "text", "text": ASSISTANT_SYSTEM},
@@ -2148,7 +1788,6 @@ def assistant_chat_stream(messages, query, articles):
                          timeout=120, feature="questions")
 
 def assistant_suggestions(query, articles):
-    """Generate 3-4 short follow-up questions based on the current search."""
     if not ai_active() or not query:
         return []
     context = _articles_context(articles, limit=8, abstract_chars=0)
@@ -2172,14 +1811,11 @@ def assistant_suggestions(query, articles):
         pass
     return []
 
-# ══════════════════════════════════════════════════════════════════════════════
-#  MESH
-# ══════════════════════════════════════════════════════════════════════════════
+# ── MeSH ──
 
 def get_mesh(query):
     suggestions = []
-    # ESpell only answers in XML (a retmode=json request still gets XML back),
-    # so it is parsed as XML. Only offered when it actually changes the query.
+    # ESpell answers only in XML.
     body, _ = http_get(f"https://eutils.ncbi.nlm.nih.gov/entrez/eutils/espell.fcgi"
                        f"?db=pubmed&term={urllib.parse.quote(query)}", timeout=8)
     if body:
@@ -2193,8 +1829,7 @@ def get_mesh(query):
                                f"?db=mesh&term={urllib.parse.quote(query)}&retmax=5&retmode=json")
     ids = ((mesh_data or {}).get("esearchresult") or {}).get("idlist") or []
     if ids:
-        # efetch on db=mesh only returns plain text, so the headings are read
-        # from esummary's JSON instead (first entry of ds_meshterms).
+        # efetch on db=mesh answers only in plain text.
         summ, _ = fetch_json(f"https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esummary.fcgi"
                              f"?db=mesh&id={','.join(ids[:5])}&retmode=json")
         res = (summ or {}).get("result") or {}
@@ -2204,12 +1839,9 @@ def get_mesh(query):
                 suggestions.append({"type": "mesh", "text": terms[0]})
     return suggestions
 
-# ══════════════════════════════════════════════════════════════════════════════
-#  CITATION GRAPH  (OpenCitations COCI API + Crossref title resolution)
-# ══════════════════════════════════════════════════════════════════════════════
+# ── Citation graph (OpenCitations, Crossref) ──
 
 def _crossref_meta(doi):
-    """Resolve a DOI to {title, year, authors} via Crossref. Returns None on failure."""
     if not doi: return None
     url = f"https://api.crossref.org/works/{urllib.parse.quote(doi)}"
     ua = "MedSearch/1.0" + (f" (mailto:{_contact_email()})" if _contact_email() else "")
@@ -2220,7 +1852,6 @@ def _crossref_meta(doi):
     title_list = msg.get("title", [])
     title = title_list[0] if title_list else "(title unavailable)"
     year = _crossref_year(msg)
-    # Authors (first 2)
     authors = []
     for a in msg.get("author", [])[:2]:
         fam = a.get("family",""); given = a.get("given","")
@@ -2233,7 +1864,6 @@ def _crossref_meta(doi):
             "authors": author_str, "journal": journal}
 
 def _resolve_dois(dois, limit=12):
-    """Resolve up to `limit` DOIs to metadata, in parallel for speed."""
     dois = [d for d in dois if d][:limit]
     out = []
     if not dois: return out
@@ -2248,21 +1878,13 @@ def _resolve_dois(dois, limit=12):
     return out
 
 def _doi_from_ids(field):
-    """OpenCitations v2 lists every id of a work in one string
-    ("omid:br/06… doi:10.1/x pmid:123"); return the DOI part, or ""."""
+    """OpenCitations v2 puts every id in one string ("omid:br/06… doi:10.1/x pmid:123")."""
     for tok in (field or "").split():
         if tok.startswith("doi:"):
             return tok[4:]
     return ""
 
 def get_citation_graph(doi, cap=12, cit_cap=None):
-    """
-    Returns {references:[...], citations:[...], counts:{...}} for a DOI.
-    references = works this paper cites; citations = works citing this paper.
-    Titles resolved via Crossref (capped for speed; cit_cap caps the citing
-    side separately, 0 when the caller resolves them itself).
-    """
-    # The v1 COCI API now only redirects; v2 is the live index.
     base = "https://api.opencitations.net/index/v2"
     result = {"references": [], "citations": [],
               "ref_total": 0, "cit_total": 0, "doi": doi}
@@ -2283,19 +1905,16 @@ def get_citation_graph(doi, cap=12, cit_cap=None):
         result["cit_total"] = len(cit_data)
         cit_dois = [d for d in (_doi_from_ids(r.get("citing")) for r in cit_data) if d]
     else:
-        # Said, so the window can tell "OpenCitations is down" from "nobody cites it".
+        # Tells "OpenCitations is down" from "nobody cites it".
         result["cit_error"] = f"OpenCitations did not answer (HTTP {cit_status or 'no answer'})."
-    # Every citing DOI, not only the resolved ones: the window merges them with
-    # the PubMed and Scopus lists and counts the union.
+    # All of them: the window merges them with PubMed's and Scopus's.
     result["cit_dois"] = cit_dois
 
     result["references"] = _resolve_dois(ref_dois, limit=cap)
     result["citations"]  = _resolve_dois(cit_dois, limit=cap if cit_cap is None else cit_cap)
     return result
 
-# ══════════════════════════════════════════════════════════════════════════════
-#  SEARCH FUNCTIONS  (return list of article dicts, no printing)
-# ══════════════════════════════════════════════════════════════════════════════
+# ── Search functions ──
 
 def within_range(year_str, y_from, y_to):
     if not y_from and not y_to: return True
@@ -2307,55 +1926,39 @@ def within_range(year_str, y_from, y_to):
     except Exception: return True
 
 def _pubmed_year(art_el):
-    """Extract a 4-digit year from PubDate, handling <Year> and <MedlineDate>."""
     pd = art_el.find(".//Journal/JournalIssue/PubDate")
     if pd is None:
         return "n.d."
     y = pd.find("Year")
     if y is not None and y.text:
         return y.text
-    md = pd.find("MedlineDate")   # e.g. "2020 Jan-Feb" or "1998-1999"
+    md = pd.find("MedlineDate")   # "2020 Jan-Feb" or "1998-1999"
     if md is not None and md.text:
         m = re.search(r"\d{4}", md.text)
         if m: return m.group(0)
     return "n.d."
 
-# Detect whether the user typed a "power query" (operators / field tags / quotes)
-_PM_OPERATOR_RE = re.compile(r'\b(AND|OR|NOT)\b')          # Boolean operators (uppercase)
-_PM_FIELDTAG_RE = re.compile(r'\[[a-zA-Z/ ]+\]')           # field tags like [tiab], [mesh], [au]
+_PM_OPERATOR_RE = re.compile(r'\b(AND|OR|NOT)\b')          # uppercase only
+_PM_FIELDTAG_RE = re.compile(r'\[[a-zA-Z/ ]+\]')           # [tiab], [mesh], [au]
 def is_power_query(q):
-    """True if the query uses Boolean operators, field tags, or quoted phrases."""
     if _PM_OPERATOR_RE.search(q): return True
     if _PM_FIELDTAG_RE.search(q): return True
     if '"' in q: return True
     return False
 
 def build_pubmed_term(query, strict=True):
-    """
-    Power query (operators/tags/quotes) → pass through verbatim, always.
-        The user has taken explicit control; the strict flag is ignored.
-    Strict (default) → AND the words together, each tagged [tiab] (title/abstract),
-        so results are papers actually ABOUT the terms — not tangential MeSH-tree
-        matches. e.g. 'glioblastoma temozolomide resistance'
-                   → glioblastoma[tiab] AND temozolomide[tiab] AND resistance[tiab]
-    Broad (opt-in) → bare terms; PubMed's Automatic Term Mapping expands to MeSH +
-        synonyms (the pubmed.gov default). Wider recall, more drift.
-    """
+    """Strict tags each word [tiab]; broad lets PubMed expand to MeSH and synonyms."""
     q = query.strip()
     if is_power_query(q):
         return q
     if not strict:
-        return q   # broad: let ATM expand freely
-    # Strict: split into words, tag each [tiab], AND them.
-    # Keep short multi-word as-is if only one token.
+        return q
     words = [w for w in re.split(r'\s+', q) if w]
     if len(words) <= 1:
         return f"{q}[tiab]" if q else q
     return " AND ".join(f"{w}[tiab]" for w in words)
 
-# PubMed publication types worth showing on a card, strongest evidence first.
-# Everything else PubMed lists ("Journal Article", "Research Support, …") is
-# noise for a clinician scanning results.
+# Strongest evidence first; PubMed's other types are not shown.
 _PUB_TYPE_BADGES = [
     ("Meta-Analysis",                 "Meta-analysis"),
     ("Systematic Review",             "Systematic review"),
@@ -2375,7 +1978,6 @@ _PUB_TYPE_BADGES = [
 ]
 
 def _pub_type_badges(raw_types):
-    # Europe PMC writes some of PubMed's names in lower case ("review").
     raw = {t.lower() for t in raw_types}
     out = []
     for name, badge in _PUB_TYPE_BADGES:
@@ -2384,17 +1986,15 @@ def _pub_type_badges(raw_types):
     return out
 
 def _article(**fields):
-    """One result, with every key the UI and the exporters rely on."""
+    """Every key the UI and the exporters rely on."""
     a = {"title": "No title", "authors": "", "author_list": [], "year": "n.d.",
          "journal": "", "quartile": None, "doi": None, "pmid": None,
          "abstract": "", "source": "", "access_kind": None, "access_link": None,
          "scihub": None, "oneliner": None, "pub_types": [], "retraction": None,
-         # A book or a chapter: {"kind": "book" | "chapter", "title" (the book's),
-         # "publisher", "place", "isbn": [...], "editors": [...], "bookshelf"
-         # (its NCBI Bookshelf id, or None)}. None for everything else.
+         # {"kind": "book" | "chapter", "title", "publisher", "place", "isbn": [...],
+         # "editors": [...], "bookshelf": NCBI id or None}
          "book": None,
-         # The languages it is written in, as two-letter codes, when its
-         # source says; [] when it doesn't.
+         # Two-letter codes, when the source says.
          "languages": []}
     a.update(fields)
     if a["doi"] and not a["scihub"]:
@@ -2406,33 +2006,24 @@ def _article(**fields):
 def _short_authors(names, n=3):
     return "; ".join(names[:n]) + (" et al." if len(names) > n else "")
 
-# ══════════════════════════════════════════════════════════════════════════════
-#  AUTHOR AND INSTITUTION  (a search narrowed to a person, or to a place)
-# ══════════════════════════════════════════════════════════════════════════════
-# Picked from OpenAlex's suggestions, an author brings OpenAlex's ids for that
-# person and their ORCID, and an institution its OpenAlex id and the names it
-# goes by. Typed and not picked, either is the words as written (his choice,
-# 2 Oct 2026). OpenAlex matches a picked one exactly; every other source by
-# name, and by ORCID where it keeps them, so a paper that writes the name
-# differently is missed there. A source that keeps no authors or no
-# affiliations says so (_cannot) rather than answer without the filter.
+# ── Author and institution ──
+# OpenAlex matches a person or place picked from its list exactly; other sources go by name or ORCID.
 
 _ORCID_RE = re.compile(r"^\d{4}-\d{4}-\d{4}-\d{3}[\dX]$")
 _OPENALEX_ID = {"author": re.compile(r"^A\d{1,12}$"), "institution": re.compile(r"^I\d{1,12}$")}
-# Words that belong to the family name before it: "van Gogh", "de la Cruz".
+# They belong to the family name after them: "van Gogh", "de la Cruz".
 _NAME_PARTICLES = {"van", "von", "der", "den", "de", "del", "della", "dei", "degli", "di", "da",
                    "dos", "das", "do", "du", "le", "la", "ter", "ten", "bin", "al", "el"}
-_INSTITUTION_NAMES = {}     # OpenAlex id -> the names it goes by (a free lookup)
-_INSTITUTION_UNKNOWN = {}   # OpenAlex id -> when the lookup last failed (time.monotonic)
-_INSTITUTION_RETRY = 300    # seconds before a failed lookup is tried again
+_INSTITUTION_NAMES = {}     # OpenAlex id -> names
+_INSTITUTION_UNKNOWN = {}   # OpenAlex id -> time.monotonic() of the last failure
+_INSTITUTION_RETRY = 300    # seconds
 
 def _query_safe(text):
-    """Text that can sit inside any source's query: no quotes or brackets."""
+    """Safe inside any source's query: no quotes or brackets."""
     return " ".join(re.sub(r'["()\[\]{}<>]', " ", str(text or "")).split())[:200]
 
 def _name_parts(name):
-    """(family, given) of a person's name, written any of the usual ways:
-    "Doe, Jane A.", "Jane A. Doe", or PubMed's "Doe JA"."""
+    """(family, given) from "Doe, Jane A.", "Jane A. Doe" or PubMed's "Doe JA"."""
     name = " ".join(name.split())
     if "," in name:
         family, _, given = name.partition(",")
@@ -2446,12 +2037,9 @@ def _name_parts(name):
     return " ".join(words[i:]), " ".join(words[:i])
 
 def _institution_names(oid, name):
-    """The names an OpenAlex institution goes by: its own first, then the
-    others it lists (up to six). Only the given name if OpenAlex can't say."""
     if oid in _INSTITUTION_NAMES:
         return _INSTITUTION_NAMES[oid]
-    # Every search waits for this lookup, so a failed one is not tried again
-    # for a few minutes, and no lookup waits long.
+    # Every search waits for this lookup: a failed one rests a few minutes.
     if time.monotonic() - _INSTITUTION_UNKNOWN.get(oid, -_INSTITUTION_RETRY) < _INSTITUTION_RETRY:
         return [name]
     try:
@@ -2472,13 +2060,7 @@ def _openalex_short(value):
     return str(value or "").strip().rstrip("/").rsplit("/", 1)[-1]
 
 def people_filter(author=None, institution=None):
-    """
-    The author and institution a search is narrowed to, checked and ready for
-    every source: {"author": {...}, "institution": {...}} with either missing,
-    or None when neither is set. Each is a name as typed, or what the window
-    picked from OpenAlex's suggestions: {"name", "orcid", "openalex": [ids]}
-    for an author, {"name", "openalex": id} for an institution.
-    """
+    """Each is a typed name, or {"name", "orcid", "openalex": [ids]} / {"name", "openalex": id}."""
     out = {}
     if isinstance(author, str):
         author = {"name": author}
@@ -2504,11 +2086,8 @@ def people_filter(author=None, institution=None):
                                   "names": _institution_names(oid, name) if oid else [name]}
     return out or None
 
-# ── LANGUAGES ────────────────────────────────────────────────────────────────
-# The languages a search can be narrowed to, by their two-letter (ISO 639-1)
-# code, which OpenAlex and Google Books use: (name, the three letters MEDLINE
-# and library catalogues use (PubMed [la], Europe PMC LANG, Open Library),
-# and the other three-letter form some records carry).
+# ── Languages ──
+# By ISO 639-1 code: (name, MEDLINE's three letters, another three-letter form).
 LANGUAGES = {
     "en": ("English", "eng", "eng"), "it": ("Italian", "ita", "ita"),
     "de": ("German", "ger", "deu"), "fr": ("French", "fre", "fra"),
@@ -2528,13 +2107,10 @@ _LANGUAGE_CODE = {alias: code for code, (name, b, t) in LANGUAGES.items()
                   for alias in (code, b, t, name.lower())}
 
 def language_code(value):
-    """The two-letter code of a language however a record writes it ("en",
-    "eng", "English", "deu"), or None when it isn't one MedSearch knows."""
     return _LANGUAGE_CODE.get(str(value or "").strip().lower())
 
 def language_filter(given):
-    """The languages a search is narrowed to, checked: known codes, each once,
-    English first when it is one of them. [] means any language."""
+    """[] means any language; English comes first."""
     out = []
     for c in given if isinstance(given, list) else []:
         c = language_code(c)
@@ -2547,9 +2123,7 @@ def _language_names(languages):
     return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
 
 def by_language(arts, languages):
-    """The results in the languages asked for, English first and then in the
-    order asked; a result whose source doesn't say its language is kept,
-    after them. No languages asked for: the results as they are."""
+    """A result whose source names no language is kept, last."""
     if not languages:
         return arts
     rank = {c: i for i, c in enumerate(languages)}
@@ -2557,14 +2131,11 @@ def by_language(arts, languages):
     return sorted(kept, key=lambda a: min((rank[c] for c in a.get("languages") or [] if c in rank),
                                           default=len(languages)))
 
-# The databases that are asked for the languages themselves; the others can't
-# be (Web of Science Starter has no language field, Crossref no language in a
-# search), so only what their records say narrows their results.
+# Sources that filter by language; the rest narrow only by what their records say.
 _LANGUAGE_SOURCES = {"pubmed", "cochrane", "guidelines", "bookshelf", "europepmc", "openalex",
                      "openlibrary", "googlebooks", "scopus"}
 
 def describe_search(query, people, languages=None):
-    """The search in words, for the AI, the export and the history."""
     said = [f"{w}: {people[w]['name']}" for w in ("author", "institution") if (people or {}).get(w)]
     if languages:
         said.append(f"in {_language_names(languages)}")
@@ -2573,8 +2144,6 @@ def describe_search(query, people, languages=None):
     return f"{query} ({'; '.join(said)})" if query else "; ".join(said)
 
 def _cannot(label, people, author=True, institution=True):
-    """Raise SourceCannotAnswer when the search is narrowed in a way `label`
-    can't follow: left out, not answered without the filter."""
     if not people:
         return
     which = [w for w, ok in (("author", author), ("institution", institution))
@@ -2587,8 +2156,7 @@ def _fold(text):
     return unicodedata.normalize("NFKD", text or "").encode("ascii", "ignore").decode().lower()
 
 def _wrote(a, au):
-    """Whether one of the article's authors is `au`, by family name and first
-    initial: the check for a source that only ranks by an author's name."""
+    """The author check for sources that only rank by an author's name."""
     family, initial = re.findall(r"[a-z]+", _fold(au["family"])), _fold(au["initial"])
     if not family:
         return True
@@ -2602,7 +2170,6 @@ def _wrote(a, au):
     return False
 
 def _short_name(au):
-    """"Doe J": the family name and the first initial, as PubMed indexes."""
     return f"{au['family']} {au['initial']}".strip()
 
 def _either(terms):
@@ -2611,7 +2178,7 @@ def _either(terms):
 def _pubmed_people(people):
     out, au, inst = [], (people or {}).get("author"), (people or {}).get("institution")
     if au:
-        # A name with only its initial is truncated by PubMed: "Doe J" finds Doe JA too.
+        # With one initial PubMed truncates: "Doe J" finds Doe JA too.
         out.append(_either([f"{_short_name(au)}[au]"]
                            + ([f"{au['orcid']}[auid]"] if au["orcid"] else [])))
     if inst:
@@ -2620,10 +2187,7 @@ def _pubmed_people(people):
 
 EUTILS = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils"
 
-# PubMed's book records: NCBI Bookshelf's books and chapters (StatPearls,
-# GeneReviews, NICE and WHO guidelines…). Bookshelf also hosts a few journals,
-# whose papers PubMed files in the same "pubmed books" subset; nearly all of
-# them are in MEDLINE, so leaving MEDLINE out keeps the subset to the books.
+# Bookshelf also hosts a few journals; leaving out MEDLINE keeps the subset to books.
 PUBMED_BOOKS = '("pubmed books"[sb] NOT medline[sb])'
 
 def _ncbi_key_param():
@@ -2632,11 +2196,7 @@ def _ncbi_key_param():
 def search_pubmed(query, max_r, y_from, y_to, strict=True, extra_filter=None,
                   source_label="PubMed", sort="relevance", offset=0, people=None, books=False,
                   languages=None):
-    """
-    PubMed. `books` says which records: False (PubMed itself) the papers only,
-    the books being NCBI Bookshelf's; True the books only (NCBI Bookshelf);
-    None both (Guidelines, where NICE's and WHO's are books, and Cochrane).
-    """
+    """`books`: False papers only, True books only, None both."""
     base = EUTILS
     kp   = _ncbi_key_param()
     dp   = (f"&mindate={y_from or 1900}/01/01&maxdate={y_to or 2099}/12/31&datetype=pdat"
@@ -2648,7 +2208,6 @@ def search_pubmed(query, max_r, y_from, y_to, strict=True, extra_filter=None,
             term = f"({term}) AND {extra}" if term else extra
     if books is False and term:
         term = f"({term}) NOT {PUBMED_BOOKS}"
-    # sort=relevance → PubMed "Best Match"; sort=date → most recent first
     sort_param = "date" if sort == "date" else "relevance"
     data, _ = fetch_json(f"{base}/esearch.fcgi?db=pubmed&term={urllib.parse.quote(term)}"
                          f"&retstart={offset}&retmax={max_r}&sort={sort_param}&retmode=json{kp}{dp}")
@@ -2662,15 +2221,9 @@ def search_pubmed(query, max_r, y_from, y_to, strict=True, extra_filter=None,
     return enrich_access(pubmed_records(ids, source_label, y_from, y_to)), total
 
 def pubmed_records(ids, source_label="PubMed", y_from=None, y_to=None):
-    """
-    Fetch PubMed records by PMID and read them into articles, in the order of
-    `ids`. Shared by the search, "cited by" and the Scopus abstract fill, so a
-    PubMed record looks the same whichever way it was reached. Raises, saying
-    why, when PubMed does not answer; no access enrichment here.
-    """
     base, kp = EUTILS, _ncbi_key_param()
     by_pmid, books = {}, {}
-    # efetch by GET takes a couple of hundred ids before the URL gets too long.
+    # Past about 200 ids the GET URL gets too long.
     for i in range(0, len(ids), 200):
         body, _ = http_get(f"{base}/efetch.fcgi?db=pubmed&id={','.join(ids[i:i + 200])}"
                            f"&retmode=xml{kp}")
@@ -2684,13 +2237,10 @@ def pubmed_records(ids, source_label="PubMed", y_from=None, y_to=None):
             pmid_el = art.find(".//MedlineCitation/PMID")
             if pmid_el is not None and pmid_el.text:
                 by_pmid[pmid_el.text] = art
-        # NCBI Bookshelf's books and chapters come in a record of their own.
         for art in root.findall(".//PubmedBookArticle"):
             pmid = art.findtext("BookDocument/PMID")
             if pmid:
                 books[pmid] = art
-
-    # Keep the order of `ids` (the relevance order esearch returned)
 
     results = []
     for pmid in ids:
@@ -2714,8 +2264,7 @@ def pubmed_records(ids, source_label="PubMed", y_from=None, y_to=None):
 
         names, authors = _pubmed_authors(art_el.findall(".//AuthorList/Author"))
 
-        # Some records carry their DOI only as the article's electronic
-        # location, and the DOI is what the other sources are matched on.
+        # Some records carry their DOI only as the electronic location.
         doi   = next((a.text for a in art.findall(".//PubmedData/ArticleIdList/ArticleId")
                       if a.get("IdType") == "doi"), None) or \
                 next((e.text for e in art_el.findall("ELocationID")
@@ -2734,20 +2283,15 @@ def pubmed_records(ids, source_label="PubMed", y_from=None, y_to=None):
                      abstract=_pubmed_abstract(art_el), source=source_label,
                      pub_types=_pub_type_badges(raw_types), retraction=retraction,
                      languages=_record_languages(l.text for l in art_el.findall("Language")))
-        # A PMC id in the record means the full text is free in PubMed Central:
-        # link its PDF directly, with no extra lookup.
         if pmcid:
             a["access_kind"], a["access_link"] = "open", _pmc_pdf_url(pmcid)
         results.append(a)
     return results
 
 def _record_languages(values):
-    """A record's languages as two-letter codes, each once, in its order."""
     return list(dict.fromkeys(filter(None, map(language_code, values))))
 
 def _pubmed_authors(els):
-    """A PubMed author list as (full names "Family, Given", the short form the
-    results show: the first three as "Family, G.", then "et al.")."""
     names, short = [], []
     for au in els:
         last, fore = au.findtext("LastName"), au.findtext("ForeName")
@@ -2762,7 +2306,6 @@ def _pubmed_authors(els):
     return names, "; ".join(short) + (" et al." if len(names) > 3 else "")
 
 def _pubmed_abstract(el):
-    """The abstract under `el`, its labelled sections joined in order."""
     chunks = []
     for ap in el.findall(".//Abstract/AbstractText"):
         label, txt = ap.get("Label"), "".join(ap.itertext())
@@ -2773,7 +2316,6 @@ def _bookshelf_url(nbk):
     return f"https://www.ncbi.nlm.nih.gov/books/{nbk}/"
 
 def _book_page(bk):
-    """(where, address) of a book's own page: NCBI Bookshelf or Open Library."""
     if bk.get("bookshelf"):
         return "NCBI Bookshelf", _bookshelf_url(bk["bookshelf"])
     if bk.get("openlibrary"):
@@ -2783,13 +2325,6 @@ def _book_page(bk):
     return None, None
 
 def _pubmed_book(art, pmid, source_label):
-    """
-    One NCBI Bookshelf record (PubMed's PubmedBookArticle) as a result: a
-    chapter, or a whole book when the record has no chapter title. A chapter
-    shows its book's title where a paper shows its journal, and a whole book
-    its publisher. Bookshelf's own copy is free to read, so it is the access
-    link. None when the record holds no book at all.
-    """
     doc = art.find("BookDocument")
     book = doc.find("Book") if doc is not None else None
     if book is None:
@@ -2804,7 +2339,6 @@ def _pubmed_book(art, pmid, source_label):
         if m:
             year = m.group(0)
             break
-    # A chapter's own authors, else the book's; the book's editors apart.
     lists = {(al.get("Type") or "authors", where): al.findall("Author")
              for where, parent in (("doc", doc), ("book", book))
              for al in parent.findall("AuthorList")}
@@ -2831,18 +2365,11 @@ def _pubmed_book(art, pmid, source_label):
         a["access_kind"], a["access_link"] = "open", _bookshelf_url(nbk)
     return a
 
-# DOIs per PubMed lookup. Each adds about 40 characters to the URL, and 50
-# keeps a lookup comfortably inside what NCBI accepts by GET.
+# About 40 characters per DOI: 50 fit in a GET URL.
 _DOI_BATCH = 50
 
 def pubmed_by_dois(dois):
-    """
-    The PubMed records for a list of DOIs, as {doi_lowercased: article}, with
-    one esearch and one efetch per 50 DOIs rather than a call per DOI. A DOI
-    PubMed does not have is simply absent. Records are matched back by the DOI
-    in the record itself, never by position, so a stray hit cannot land on the
-    wrong paper. Raises, saying why, when PubMed does not answer.
-    """
+    """{doi_lowercased: article}. Matched by the record's own DOI, never by position."""
     dois = list(dict.fromkeys(d.strip() for d in dois if d and d.strip()))
     out = {}
     for i in range(0, len(dois), _DOI_BATCH):
@@ -2861,17 +2388,8 @@ def pubmed_by_dois(dois):
     return out
 
 def fill_abstracts_from_pubmed(articles):
-    """
-    Give each record that came without an abstract (Scopus sends none) the one
-    PubMed holds for the same DOI, in batches (see pubmed_by_dois), through the
-    NCBI rate limit every other PubMed call shares. Also takes PubMed's PMID,
-    retraction flag and publication types, which a Scopus record lacks.
-
-    A record left without an abstract says why in `abstract_note`: no DOI, not
-    in PubMed, in PubMed without an abstract, or PubMed could not be asked. It
-    is never an error, so a PubMed outage cannot cost the Scopus results; and
-    "not in PubMed" is never written when the truth is "PubMed did not answer".
-    """
+    """Scopus sends no abstracts: take PubMed's by DOI. Never raises, so a PubMed outage
+    cannot cost the results; `abstract_note` says why one is missing."""
     by_doi = {}
     for a in articles:
         if (a.get("abstract") or "").strip():
@@ -2907,12 +2425,6 @@ def fill_abstracts_from_pubmed(articles):
 
 def search_cochrane(query, max_r, y_from, y_to, strict=True, sort="relevance", offset=0,
                     people=None, languages=None):
-    """
-    Cochrane systematic reviews are indexed in PubMed under the journal
-    'Cochrane Database of Systematic Reviews'. We search PubMed restricted to
-    that journal, giving real inline results instead of a dead external link.
-    """
-    # [ta] = journal title abbreviation field; covers the current journal name.
     return search_pubmed(query, max_r, y_from, y_to, strict=strict,
                          extra_filter='"Cochrane Database Syst Rev"[ta]',
                          source_label="Cochrane", sort=sort, offset=offset, people=people,
@@ -2920,9 +2432,7 @@ def search_cochrane(query, max_r, y_from, y_to, strict=True, sort="relevance", o
 
 def search_guidelines(query, max_r, y_from, y_to, strict=True, sort="relevance", offset=0,
                       people=None, languages=None):
-    # Clinical practice guidelines: PubMed restricted to guideline publication
-    # types. Captures national/society guidelines from many countries; NICE's
-    # and WHO's are NCBI Bookshelf books, so books are asked for too.
+    # NICE's and WHO's guidelines are NCBI Bookshelf books, so books=None.
     return search_pubmed(query, max_r, y_from, y_to, strict=strict,
                          extra_filter='(Guideline[ptyp] OR "Practice Guideline"[ptyp])',
                          source_label="Guidelines", sort=sort, offset=offset, people=people,
@@ -2930,16 +2440,11 @@ def search_guidelines(query, max_r, y_from, y_to, strict=True, sort="relevance",
 
 def search_bookshelf(query, max_r, y_from, y_to, strict=True, sort="relevance", offset=0,
                      people=None, languages=None):
-    # NCBI Bookshelf's books and chapters (StatPearls, GeneReviews, NICE and
-    # WHO guidelines, health technology assessments…), through PubMed, which
-    # indexes them: the same search, years and filters as PubMed.
     return search_pubmed(query, max_r, y_from, y_to, strict=strict,
                          source_label="NCBI Bookshelf", sort=sort, offset=offset, people=people,
                          books=True, languages=languages)
 
 def _arxiv_author(au):
-    """arXiv keeps names as written ("Jane A. Doe"): the family name, and the
-    first given name when it is spelt out (an initial alone matches anyone's)."""
     term = "au:" + "_".join(re.findall(r"[^\W\d_]+", au["family"]))
     first = (au["given"].split() or [""])[0]
     return term + (f" AND au:{first}" if len(first) > 1 and first.isalpha() else "")
@@ -2951,7 +2456,6 @@ def search_arxiv(query, max_r, y_from, y_to, sort="relevance", offset=0, people=
     if au:
         search = urllib.parse.quote(f"(all:{query}) AND {_arxiv_author(au)}"
                                     if query.strip() else _arxiv_author(au), safe=":")
-    # sortBy=relevance ↔ submittedDate (most recent first)
     sort_by = "submittedDate" if sort == "date" else "relevance"
     body, _ = http_get(f"https://export.arxiv.org/api/query?search_query="
                        f"{search}&start={offset}&max_results={max_r}"
@@ -2962,7 +2466,6 @@ def search_arxiv(query, max_r, y_from, y_to, sort="relevance", offset=0, people=
     return ([a for a in arts if _wrote(a, au)] if au else arts), 0
 
 def arxiv_by_ids(ids):
-    """The arXiv papers with these arXiv ids (e.g. 2101.00001), as articles."""
     body, _ = http_get(f"https://export.arxiv.org/api/query?id_list="
                        f"{urllib.parse.quote(','.join(ids))}&max_results={len(ids)}", timeout=20)
     if not body:
@@ -2970,7 +2473,6 @@ def arxiv_by_ids(ids):
     return _arxiv_articles(body)
 
 def _arxiv_articles(body, y_from=None, y_to=None):
-    """The entries of an arXiv API answer, as articles."""
     ns = {"a": "http://www.w3.org/2005/Atom"}
     try:
         root = ET.fromstring(body)
@@ -2978,7 +2480,6 @@ def _arxiv_articles(body, y_from=None, y_to=None):
         raise RuntimeError("arXiv sent a response that couldn't be read.")
     results = []
     for e in root.findall("a:entry", ns):
-        # One malformed entry must not cost the whole source.
         try:
             year  = (e.findtext("a:published", "", ns) or "")[:4] or "n.d."
             if not within_range(year, y_from, y_to):
@@ -2999,8 +2500,6 @@ def _arxiv_articles(body, y_from=None, y_to=None):
     return results
 
 def _ctgov_people(people):
-    """A trial's people are its overall officials; its places are the lead
-    sponsor and the sites."""
     out, au, inst = [], (people or {}).get("author"), (people or {}).get("institution")
     if au:
         out.append(f'AREA[OverallOfficialName]"{au["family"]}"')
@@ -3013,11 +2512,8 @@ def search_clinicaltrials(query, max_r, y_from, y_to, sort="relevance", offset=0
     term = query
     if people:
         term = " AND ".join(([f"({query})"] if query.strip() else []) + _ctgov_people(people))
-    # ClinicalTrials v2: default ordering is relevance; LastUpdatePostDate:desc
-    # gives most-recently-updated first.
     sort_p = "&sort=LastUpdatePostDate%3Adesc" if sort == "date" else ""
-    # The v2 API paginates by opaque token, not numeric offset, so for "load
-    # more" we over-fetch (offset+max_r, max 1000) and skip the first `offset`.
+    # The v2 API pages by opaque token, so over-fetch (max 1000) and skip `offset`.
     data, status = fetch_json(f"https://clinicaltrials.gov/api/v2/studies"
                               f"?query.term={urllib.parse.quote(term)}"
                               f"&pageSize={min(max_r + offset, 1000)}&format=json{sort_p}")
@@ -3044,37 +2540,25 @@ def search_clinicaltrials(query, max_r, y_from, y_to, sort="relevance", offset=0
             pub_types=["Registered trial"], languages=["en"]))
     return results, 0
 
-# NOTE: medRxiv/bioRxiv were removed — their official API has no keyword-search
-# endpoint (only date-range or DOI fetch), and the PMC-based workaround simply
-# duplicated PubMed results via dedup. arXiv stays (it has a real search API).
-
-# The Scopus Search API refuses a `count` above 25 for this kind of key, so a
-# larger request is asked for in pages of 25.
+# The Search API refuses a `count` above 25 for this kind of key.
 _SCOPUS_PAGE = 25
 
 def _scopus_get(query, start, count, sort="relevance"):
-    """One page of a Scopus search: the raw JSON. Raises, saying why, when refused."""
     key = (CONFIG.get("scopus_api_key","") or "").strip()
     if not key:
         raise RuntimeError("No Scopus API key set.")
-    # Scopus authenticates by API key PLUS institutional IP range. From off-campus
-    # an institutional token (X-ELS-Insttoken) is also required — send it if set.
+    # A key works only from the campus IP range, or with an institutional token.
     headers = {"X-ELS-APIKey": key, "Accept": "application/json"}
     insttoken = (CONFIG.get("scopus_insttoken","") or "").strip()
     if insttoken:
         headers["X-ELS-Insttoken"] = insttoken
-    # sort=relevancy ↔ -coverDate (minus prefix = descending → newest first)
     sort_p = "&sort=-coverDate" if sort == "date" else "&sort=relevancy"
     url = (f"https://api.elsevier.com/content/search/scopus"
            f"?query={urllib.parse.quote(query)}&start={start}&count={count}{sort_p}")
     data, status = fetch_json(url, headers=headers, error_body=True)
     if status != 200:
-        # Surface a clear, actionable error instead of failing silently
         if status == 401:
-            # A 401 has two unrelated causes and Elsevier says which: a key it does
-            # not know (APIKEY_INVALID), or a good key used from outside the
-            # subscriber's network. Sending someone to the VPN over a mistyped key
-            # costs them an afternoon.
+            # A 401 is an unknown key (APIKEY_INVALID) or a good key used off campus.
             err = (data or {}).get("error-response") or {}
             if err.get("error-code") == "APIKEY_INVALID":
                 raise RuntimeError("Scopus does not recognise this API key (401). A Scopus key is "
@@ -3090,11 +2574,7 @@ def _scopus_get(query, start, count, sort="relevance"):
             raise RuntimeError("Scopus quota exceeded (429). The weekly request limit for this "
                                "key is depleted; it resets ~1 week after first use.")
         if status == 400:
-            # SCOPUS SAYS WHY; PASS IT ON. A 400 is not always syntax: a key without the
-            # entitlement for a field (REFEID, who cites a paper) gets "Use of certain field
-            # restrictions in the search query is not allowed for this requestor" -- found
-            # 23 Sep 2026, when "likely a query-syntax issue" sent the search after a bug
-            # that was not there.
+            # A 400 can be a missing entitlement (REFEID), not syntax: pass on Scopus's reason.
             said = (((data or {}).get("service-error") or {}).get("status") or {}).get("statusText")
             if said and "not allowed for this requestor" in said:
                 raise RuntimeError("Scopus does not allow this API key to use that kind of search "
@@ -3109,11 +2589,6 @@ def _scopus_get(query, start, count, sort="relevance"):
     return data or {}
 
 def scopus_entries(query, max_r, offset=0, sort="relevance"):
-    """
-    Up to `max_r` raw Scopus entries for a query in Scopus syntax, fetched in
-    pages of 25, and the number Scopus says match. An empty result is [], not
-    an error; every refusal raises with its reason.
-    """
     entries, total, start = [], 0, offset
     while len(entries) < max_r:
         count = min(_SCOPUS_PAGE, max_r - len(entries))
@@ -3122,7 +2597,7 @@ def scopus_entries(query, max_r, offset=0, sort="relevance"):
         except (TypeError, ValueError): total = 0
         page = res.get("entry", [])
         for e in page:
-            # An error can also come back inside a 200 body ("Result set was empty")
+            # An error can come inside a 200 body.
             if "error" in e:
                 if "empty" in str(e.get("error")).lower():
                     return entries, total
@@ -3163,7 +2638,6 @@ def search_scopus(query, max_r, y_from, y_to, sort="relevance", offset=0, people
     dr = (f" AND PUBYEAR > {(y_from or 1900)-1} AND PUBYEAR < {(y_to or 2099)+1}"
           if y_from or y_to else "")
     entries, total = scopus_entries(query + dr, max_r, offset, sort)
-    # Scopus's search results carry no abstract; PubMed has most of them.
     results = fill_abstracts_from_pubmed([_scopus_article(e) for e in entries])
     return enrich_access(results), total
 
@@ -3180,15 +2654,11 @@ def search_wos(query, max_r, y_from, y_to, sort="relevance", offset=0, people=No
     key = (CONFIG.get("wos_api_key","") or "").strip()
     if not key:
         raise RuntimeError("No Web of Science API key set.")
-    # WoS Starter sortField must be "TAG DIRECTION": RS+D = relevance, PY+D =
-    # publication year descending. A bare "RS" is refused with HTTP 400.
+    # sortField must be "TAG DIRECTION"; a bare "RS" gets HTTP 400.
     sort_p = "&sortField=PY%2BD" if sort == "date" else "&sortField=RS%2BD"
-    # WoS paginates by 1-indexed page of size `limit`. Offsets are always a
-    # multiple of max_r, so this lands exactly on the next page.
+    # Pages are 1-indexed; offsets are always a multiple of max_r.
     wos_page = (offset // max_r) + 1 if max_r else 1
-    # Every WoS query needs a field tag ("TS=…"); plain words are refused with
-    # HTTP 400 (MISS_TAGEQ). Search topic (title, abstract, keywords) unless
-    # the user already wrote WoS syntax.
+    # Plain words get HTTP 400 (MISS_TAGEQ): wrap them in a topic search.
     q = query if re.search(r"\b[A-Z]{2,3}\s*=", query) else f"TS=({query})"
     if people:
         q = " AND ".join(([f"({q})"] if query.strip() else []) + _wos_people(people))
@@ -3213,8 +2683,7 @@ def search_wos(query, max_r, y_from, y_to, sort="relevance", offset=0, people=No
             continue
         names = [a.get("displayName", "") for a in h.get("names", {}).get("authors", [])
                  if a.get("displayName")]
-        # WoS Starter returns identifiers as one dict ({"doi": …, "pmid": …}).
-        # Older responses gave a list of {"type", "value"}; accept both.
+        # Identifiers come as one dict, or as a list of {type, value}.
         ids = h.get("identifiers") or {}
         if isinstance(ids, list):
             ids = {i.get("type"): i.get("value") for i in ids if isinstance(i, dict)}
@@ -3232,14 +2701,11 @@ def _key(setting):
     return (CONFIG.get(setting) or "").strip()
 
 def _strict_terms(query, field):
-    """Strict, for a source with a title-and-abstract field: every word in
-    that field, ANDed, as build_pubmed_term does with [tiab]."""
     return " AND ".join(f'{field}:"{w}"' for w in query.split())
 
-# ── OpenAlex ─────────────────────────────────────────────────────────────────
-# Free, key or no key. Without one it allows $0.10 of calls a day, with a free
-# key $1; a search costs $0.001, a list by filter $0.0001, and looking a paper
-# up by its DOI or id is free. The allowance renews at midnight UTC.
+# ── OpenAlex ────────────────────────────────────
+# Daily allowance: $0.10 without a key, $1 with a free one. A search costs $0.001,
+# a filtered list $0.0001, a lookup by DOI or id nothing. Renews at midnight UTC.
 OPENALEX = "https://api.openalex.org"
 _OPENALEX_FIELDS = ("id,doi,display_name,publication_year,authorships,primary_location,"
                     "abstract_inverted_index,cited_by_count,ids,type,is_retracted,locations,"
@@ -3248,8 +2714,6 @@ _OPENALEX_TYPES = {"review": ["Review"], "preprint": ["Preprint"]}
 _OPENALEX_BOOKS = {"book": "book", "book-chapter": "chapter"}
 
 def _openalex_get(path, params, missing=None, timeout=TIMEOUT):
-    """One OpenAlex answer as JSON. Raises, saying why, when refused; a 404
-    raises SourceCannotAnswer(missing) when the caller says what it means."""
     if _key("openalex_api_key"):
         params = dict(params, api_key=_key("openalex_api_key"))
     data, status = fetch_json(f"{OPENALEX}{path}?{urllib.parse.urlencode(params)}",
@@ -3273,7 +2737,6 @@ def _openalex_get(path, params, missing=None, timeout=TIMEOUT):
     raise RuntimeError(f"OpenAlex returned HTTP {status}.")
 
 def _openalex_abstract(inverted):
-    """OpenAlex keeps an abstract as {word: [positions]}; this puts it back in order."""
     at = {}
     for word, places in (inverted or {}).items():
         for i in places or []:
@@ -3289,8 +2752,7 @@ def _openalex_article(w):
     oa = _best_oa_url(_openalex_locations(w), pdf_only=bool(kind))
     title = _jats_text(w.get("display_name") or "") or "No title"
     source = (w.get("primary_location") or {}).get("source") or {}
-    # OpenAlex names a chapter's e-book platform ("Springer eBooks"), not
-    # its book, and keeps no ISBNs.
+    # OpenAlex names a chapter's e-book platform, not its book, and has no ISBNs.
     book = {"kind": kind, "title": title if kind == "book" else "",
             "publisher": source.get("host_organization_name") or "", "place": "",
             "isbn": [], "editors": [], "bookshelf": None} if kind else None
@@ -3307,9 +2769,6 @@ def _openalex_article(w):
         book=book, languages=_record_languages([w.get("language")]))
 
 def _openalex_people(people):
-    """A picked author or institution exactly, by OpenAlex's ids (an
-    institution with the institutes under it); a typed one by the names and
-    affiliations as the papers print them."""
     out, au, inst = [], (people or {}).get("author"), (people or {}).get("institution")
     if au:
         # A comma separates OpenAlex's filters, so it cannot be inside one.
@@ -3326,12 +2785,10 @@ def search_openalex(query, max_r, y_from, y_to, strict=True, sort="relevance", o
     filters = _openalex_people(people)
     params = {"per-page": max_r, "page": offset // max_r + 1 if max_r else 1,
               "select": _OPENALEX_FIELDS}
-    # Strict: the words in the title or abstract. Broad, or a query with
-    # operators: OpenAlex's own search, which also reads the full text.
+    # Broad, or with operators: OpenAlex's own search, which also reads full text.
     if not q:
-        pass                                    # an author's or a place's papers, all of them
+        pass
     elif strict and not is_power_query(q):
-        # A comma separates OpenAlex's filters, so it cannot be inside one.
         filters.append("title_and_abstract.search:" + q.replace(",", " "))
     else:
         params["search"] = q
@@ -3346,17 +2803,14 @@ def search_openalex(query, max_r, y_from, y_to, strict=True, sort="relevance", o
     if sort == "date":
         params["sort"] = "publication_date:desc"
     elif not q:
-        params["sort"] = "cited_by_count:desc"  # with no words to rank by, the most cited first
+        params["sort"] = "cited_by_count:desc"
     data = _openalex_get("/works", params)
     arts = [_openalex_article(w) for w in data.get("results") or []]
     arts = [a for a in arts if within_range(a["year"], y_from, y_to)]
     return enrich_access(arts), (data.get("meta") or {}).get("count") or 0
 
 def openalex_suggest(kind, q):
-    """OpenAlex's suggestions for a name being typed (free): up to eight
-    {"name", "hint", "works", "openalex", and for an author "orcid"}. One
-    person split across several OpenAlex records shares an ORCID: those are
-    one suggestion, with every record's id, so none of their papers is lost."""
+    """One person's split OpenAlex records share an ORCID: merged, keeping every id."""
     data = _openalex_get(f"/autocomplete/{kind}s", {"q": q})
     items = []
     for r in data.get("results") or []:
@@ -3380,9 +2834,7 @@ def openalex_suggest(kind, q):
     return items[:8]
 
 def openalex_by_dois(dois):
-    """The OpenAlex records of these DOIs (free: a lookup, not a search). A
-    comma separates OpenAlex's filters and a bar its alternatives, so a DOI
-    holding either can't be asked for."""
+    """A comma or a bar is OpenAlex filter syntax, so such a DOI can't be asked for."""
     dois = [d for d in dois if "," not in d and "|" not in d]
     if not dois:
         raise SourceCannotAnswer("OpenAlex can't be asked for a DOI that holds a comma or a bar.")
@@ -3391,10 +2843,7 @@ def openalex_by_dois(dois):
                                     "select": _OPENALEX_FIELDS})
     return enrich_access([_openalex_article(w) for w in data.get("results") or []])
 
-# ── Europe PMC ───────────────────────────────────────────────────────────────
-# Free, no key. PubMed's records and PubMed Central's, plus the preprint
-# servers (medRxiv, bioRxiv, Research Square, …) that have no search of their
-# own, and the full text of its open-access papers.
+# ── Europe PMC (free, no key) ───────────────────
 EUROPEPMC = "https://www.ebi.ac.uk/europepmc/webservices/rest/search"
 
 def _europepmc_term(query, strict=True):
@@ -3435,7 +2884,6 @@ def _europepmc_article(r):
         abstract=_jats_text(r.get("abstractText") or ""), source="Europe PMC",
         pub_types=_pub_type_badges(types), languages=_record_languages([r.get("language")]),
         retraction="retracted" if any(t.lower() == "retracted publication" for t in types) else None)
-    # An open-access paper in PubMed Central: its PDF, with no extra lookup.
     if r.get("pmcid") and r.get("isOpenAccess") == "Y":
         a["access_kind"], a["access_link"] = "open", _pmc_pdf_url(r["pmcid"])
     return a
@@ -3455,30 +2903,25 @@ def search_europepmc(query, max_r, y_from, y_to, strict=True, sort="relevance", 
     if people:
         term = " AND ".join(([f"({term})"] if term else []) + _europepmc_people(people))
     if languages:
-        # Most records carry MEDLINE's three letters ("ger"), some the other form ("deu").
+        # Most records carry MEDLINE's code ("ger"), some the other form ("deu").
         codes = dict.fromkeys(x for c in languages for x in LANGUAGES[c][1:])
         term = f"({term}) AND " + _either([f'LANG:"{x}"' for x in codes])
     if y_from or y_to:
         term = f"({term}) AND PUB_YEAR:[{y_from or 1000} TO {y_to or 3000}]"
-    # Europe PMC pages by an opaque cursor, not by number, so "load more"
-    # asks for everything up to the next batch and keeps only that batch.
+    # Europe PMC pages by an opaque cursor: ask up to the next batch, keep only that.
     data = _europepmc_get(term, min(offset + max_r, 1000), sort)
     results = ((data.get("resultList") or {}).get("result") or [])[offset:offset + max_r]
     arts = [_europepmc_article(r) for r in results]
     arts = [a for a in arts if within_range(a["year"], y_from, y_to)]
     return enrich_access(arts), data.get("hitCount") or 0
 
-# ── Crossref ─────────────────────────────────────────────────────────────────
-# Free, no key: every DOI registered, from every publisher. Its search was
-# built to match citations, so it ranks topics loosely; abstracts are missing
-# for many papers (PubMed fills those it has).
+# ── Crossref (free, no key) ─────────────────────
 CROSSREF = "https://api.crossref.org/works"
 _CROSSREF_TYPES = ("journal-article", "posted-content", "proceedings-article", "book-chapter",
                    "book", "monograph", "edited-book", "reference-book")
-# Crossref's names for a part of a book, and for a whole one.
 _CROSSREF_CHAPTERS = {"book-chapter", "book-part", "book-section", "reference-entry"}
 _CROSSREF_BOOKS = {"book", "monograph", "edited-book", "reference-book"}
-# "institution" is refused here (HTTP 400): a search may not select it.
+# "institution" gets HTTP 400: a search may not select it.
 _CROSSREF_FIELDS = ("DOI,title,author,container-title,published-print,"
                     "published-online,issued,created,abstract,type,is-referenced-by-count,"
                     "ISBN,publisher,publisher-location,editor")
@@ -3488,8 +2931,7 @@ def _crossref_headers():
             (f" (mailto:{_contact_email()})" if _contact_email() else "")}
 
 def search_crossref(query, max_r, y_from, y_to, sort="relevance", offset=0, people=None):
-    # Crossref holds affiliations for few papers, and ranks by an author's
-    # name rather than filtering: each paper is checked for the author.
+    # Crossref only ranks by an author's name, so each paper is checked.
     _cannot("Crossref", people, institution=False)
     au = (people or {}).get("author")
     filters = [f"type:{t}" for t in _CROSSREF_TYPES]
@@ -3520,8 +2962,7 @@ def search_crossref(query, max_r, y_from, y_to, sort="relevance", offset=0, peop
     arts = [a for a in arts if within_range(a["year"], y_from, y_to) and (not au or _wrote(a, au))]
     return enrich_access(fill_abstracts_from_pubmed(arts)), msg.get("total-results") or 0
 
-# ── IEEE Xplore ──────────────────────────────────────────────────────────────
-# Needs a free key from developer.ieee.org: 200 calls a day, 10 a second.
+# ── IEEE Xplore (free key: 200 calls a day, 10 a second) ───
 IEEE = "https://ieeexploreapi.ieee.org/api/v1/search/articles"
 
 def _ieee_get(params):
@@ -3535,7 +2976,7 @@ def _ieee_get(params):
             return json.loads(body)
         except Exception:
             raise RuntimeError("IEEE Xplore sent a response that couldn't be read.")
-    # IEEE says why in a line of HTML: "<h1>Developer Inactive</h1>".
+    # IEEE says why in HTML: "<h1>Developer Inactive</h1>".
     said = " ".join(re.sub(r"<[^>]+>", " ", body or "").split())
     if "Per Day" in said:
         raise RuntimeError("IEEE Xplore's daily allowance for this key (200 calls) is used up "
@@ -3584,8 +3025,7 @@ def search_ieee(query, max_r, y_from, y_to, sort="relevance", offset=0, people=N
     return enrich_access(arts), data.get("total_records") or 0
 
 def ieee_by_dois(dois):
-    """IEEE Xplore's records of these DOIs, one call each, so only the DOIs
-    IEEE itself issues (10.1109/…) are asked: the key allows 200 calls a day."""
+    """One call per DOI of 200 a day, so only IEEE's own DOIs are asked."""
     own = [d for d in dois if d.lower().startswith("10.1109/")]
     if not own:
         raise SourceCannotAnswer("IEEE Xplore is asked only about IEEE's own DOIs, "
@@ -3595,20 +3035,15 @@ def ieee_by_dois(dois):
     return enrich_access([_ieee_article(r) for data in answers
                           for r in data.get("articles") or []])
 
-# ── Semantic Scholar ─────────────────────────────────────────────────────────
-# Needs a free key (semanticscholar.org/product/api): without one it shares
-# a pool with everyone, and refuses most calls. One call a second per key.
+# ── Semantic Scholar (free key: one call a second) ───
 S2 = "https://api.semanticscholar.org/graph/v1"
 _S2_FIELDS = ("title,year,authors,venue,journal,externalIds,abstract,citationCount,"
               "openAccessPdf,publicationTypes")
 _S2_TYPES = {"MetaAnalysis": "Meta-analysis", "Review": "Review",
              "ClinicalTrial": "Clinical trial", "CaseReport": "Case report"}
 
-# Semantic Scholar's key terms (agreed when the key is requested): calls are
-# spaced to one a second (_S2_LIMITER), and a call refused as too many or
-# while its servers are busy is asked again with exponential backoff, 1, 2
-# then 4 seconds plus a random part, so that clients refused together do not
-# return together. Then it gives up and says so.
+# The key's terms: one call a second (_S2_LIMITER), and exponential backoff when
+# refused or busy; the random part keeps clients from returning together.
 _S2_BACKOFF = (1, 2, 4)
 _S2_BUSY = (429, 500, 502, 503, 504)
 
@@ -3665,8 +3100,7 @@ def search_semantic_scholar(query, max_r, y_from, y_to, sort="relevance", offset
     if y_from or y_to:
         params["year"] = f"{y_from or ''}-{y_to or ''}"
     if sort == "date":
-        # Only the bulk search can put the newest first. It answers in
-        # batches of up to 1,000, so "load more" reads further into the batch.
+        # Only the bulk search sorts by date; it answers in batches of up to 1,000.
         params["sort"] = "publicationDate:desc"
         data = _s2_call("/paper/search/bulk", params)
         papers = (data.get("data") or [])[offset:offset + max_r]
@@ -3679,14 +3113,10 @@ def search_semantic_scholar(query, max_r, y_from, y_to, sort="relevance", offset
     return enrich_access(arts), data.get("total") or 0
 
 def semantic_scholar_by_dois(dois):
-    """Semantic Scholar's records of these DOIs, in one call."""
     data = _s2_call("/paper/batch", {"fields": _S2_FIELDS}, body={"ids": [f"DOI:{d}" for d in dois]})
     return enrich_access([_s2_article(p) for p in (data if isinstance(data, list) else []) if p])
 
-# ── CORE ─────────────────────────────────────────────────────────────────────
-# Open-access papers from repositories worldwide (universities, preprint
-# servers). Answers without a key, a few searches a minute; a free key from
-# core.ac.uk raises that.
+# ── CORE (a few searches a minute without a key) ───
 CORE_URL = "https://api.core.ac.uk/v3/search/works/"
 
 def _core_get(q, max_r, offset, sort="relevance"):
@@ -3735,19 +3165,17 @@ def search_core(query, max_r, y_from, y_to, sort="relevance", offset=0, people=N
     _cannot("CORE", people, institution=False)
     au = (people or {}).get("author")
     q = query.strip()
-    # CORE matches ANY of the words unless told otherwise.
+    # CORE matches any of the words unless told otherwise.
     if not is_power_query(q):
-        # Beside an author, plain words find almost nothing (1 paper where
-        # naming the fields finds 285, 2 Oct 2026): name them.
+        # Beside an author, plain words match almost nothing: name the fields.
         q = " AND ".join(f'(title:"{w}" OR abstract:"{w}")' if au else w for w in q.split())
     if au:
-        # CORE reads a name in quotes as any of its words, so it is asked for
-        # the family name and each paper is checked for the initial.
+        # CORE reads a quoted name as any of its words: ask the family, check the initial.
         q = " AND ".join(([f"({q})"] if q else []) + [f'authors:"{au["family"]}"'])
     bounds = []
     if y_from:
         bounds.append(f"yearPublished>={y_from}")
-    # Newest first would otherwise open on the impossible years.
+    # Newest first would otherwise open on impossible years.
     upper = y_to or (datetime.now().year + 1 if sort == "date" else None)
     if upper:
         bounds.append(f"yearPublished<={upper}")
@@ -3758,21 +3186,16 @@ def search_core(query, max_r, y_from, y_to, sort="relevance", offset=0, people=N
     arts = [a for a in arts if within_range(a["year"], y_from, y_to) and (not au or _wrote(a, au))]
     return enrich_access(arts), data.get("totalHits") or 0
 
-# ── Open Library ─────────────────────────────────────────────────────────────
-# The Internet Archive's catalogue of books: free, no key. Each result is a
-# work, its editions together. A public-domain book is read free; many others
-# are lent for an hour or two weeks to anyone with a free Internet Archive
-# account. Books lent only to readers with a print disability get no Borrow.
+# ── Open Library (free, no key) ─────────────────
+# Books lent only to readers with a print disability get no Borrow.
 OPENLIBRARY = "https://openlibrary.org"
 _OPENLIBRARY_FIELDS = ("key,title,subtitle,author_name,first_publish_year,isbn,publisher,"
                        "ebook_access,ia,lending_edition_s,lending_identifier_s,language")
 
 def _openlibrary_headers():
-    # Open Library asks an app to name itself and give a contact.
     return {"User-Agent": "MedSearch/1.0" + (f" ({_contact_email()})" if _contact_email() else "")}
 
 def _isbn13(isbn):
-    """An ISBN as its 13 digits (an ISBN-10 converted), or None."""
     s = re.sub(r"[^\dX]", "", (isbn or "").upper())
     if len(s) == 13 and s.isdigit():
         return s
@@ -3782,9 +3205,7 @@ def _isbn13(isbn):
     return None
 
 def _openlibrary_article(d):
-    """One Open Library work as a result. A work lists the ISBNs and
-    publishers of all its editions, so an ISBN or a publisher is kept only
-    when there is just one."""
+    """A work mixes its editions' ISBNs and publishers: kept only when there is one."""
     title = " ".join((d.get("title") or "").split()) or "No title"
     if d.get("subtitle"):
         title += ": " + " ".join(d["subtitle"].split())
@@ -3818,7 +3239,6 @@ def search_openlibrary(query, max_r, y_from, y_to, sort="relevance", offset=0, p
     _cannot("Open Library", people, institution=False)
     au = (people or {}).get("author")
     q = query.strip()
-    # A work is in a language when one of its editions is.
     for part in ([f"first_publish_year:[{y_from or '*'} TO {y_to or '*'}]"] if y_from or y_to else []) + \
                 ([f"language:({' OR '.join(LANGUAGES[c][1] for c in languages)})"] if languages else []):
         q = f"({q}) AND {part}" if q else part
@@ -3826,7 +3246,6 @@ def search_openlibrary(query, max_r, y_from, y_to, sort="relevance", offset=0, p
     if q:
         params["q"] = q
     if au:
-        # Open Library ranks by the name; each book is checked for it.
         params["author"] = au["name"]
     if sort == "date":
         params["sort"] = "new"
@@ -3840,11 +3259,8 @@ def search_openlibrary(query, max_r, y_from, y_to, sort="relevance", offset=0, p
     arts = [a for a in arts if within_range(a["year"], y_from, y_to) and (not au or _wrote(a, au))]
     return arts, data.get("numFound") or 0
 
-# ── Google Books ─────────────────────────────────────────────────────────────
-# Needs a free key from a Google Cloud project with the Books API turned on;
-# without one Google allows no searches. Each result is one edition. What may
-# be read depends on the country the search comes from: a public-domain book
-# in full, many others a preview of some pages.
+# ── Google Books (needs a free key) ─────────────
+# Each result is one edition; what may be read depends on the country asking.
 GOOGLE_BOOKS = "https://www.googleapis.com/books/v1/volumes"
 
 def _googlebooks_get(params):
@@ -3902,16 +3318,12 @@ def search_googlebooks(query, max_r, y_from, y_to, sort="relevance", offset=0, p
                        languages=None):
     _cannot("Google Books", people, institution=False)
     au = (people or {}).get("author")
-    # Google matches inauthor: on the words of a name; each book is checked
-    # for the initial as well.
     q = " ".join(filter(None, [query.strip(), f'inauthor:"{au["family"]}"' if au else ""]))
     params = {"q": q, "printType": "books"}
     if sort == "date":
         params["orderBy"] = "newest"
-    # Google is asked for one language at most; with more, each book is checked.
     if languages and len(languages) == 1:
         params["langRestrict"] = languages[0]
-    # Google answers at most 40 at a time, so more are asked for in turn.
     items, total, start = [], 0, offset
     while start < offset + max_r:
         data = _googlebooks_get(dict(params, startIndex=start, maxResults=min(40, offset + max_r - start)))
@@ -3921,16 +3333,12 @@ def search_googlebooks(query, max_r, y_from, y_to, sort="relevance", offset=0, p
         if len(page) < min(40, offset + max_r - start):
             break
         start += len(page)
-    # Google has no years filter: they are checked here.
     arts = [_googlebooks_article(i) for i in items]
     arts = [a for a in arts if within_range(a["year"], y_from, y_to) and (not au or _wrote(a, au))]
     return arts, total
 
-# Every source, in dedup-priority order: when two sources return the same
-# paper, the earlier one keeps it. Cochrane and Guidelines come before plain
-# PubMed so systematic reviews and guidelines are labelled as such.
+# ── Every source, in dedup order: the earlier one keeps a shared paper ───
 SOURCES = [
-    # key,              label,                 runner,                  takes strict
     ("cochrane",        "Cochrane",            search_cochrane,         True),
     ("guidelines",      "Guidelines",          search_guidelines,       True),
     ("pubmed",          "PubMed",              search_pubmed,           True),
@@ -3954,21 +3362,13 @@ _KEY_REQUIRED = {"scopus":          ("scopus_api_key", "Scopus"),
                  "semanticscholar": ("semantic_scholar_api_key", "Semantic Scholar"),
                  "googlebooks":     ("google_books_api_key", "Google Books")}
 
-# ══════════════════════════════════════════════════════════════════════════════
-#  CITED BY, AND ONE MERGED LIST ACROSS SOURCES  (for use as a library too)
-# ══════════════════════════════════════════════════════════════════════════════
-# Both answer with the same shape: {"articles": [...], "sources": {key: report}}.
-# A report says what a source did — "ok" (with its count, which may be 0),
-# "no key", "not indexed" (it does not have the paper asked about) or "failed"
-# (with the reason) — so a source that broke never reads as one that found
-# nothing. Every article carries `found_in`, the sources that returned it.
+# ── Cited by, and one merged list across sources ───
+# Each source's report tells a source that broke from one with no results.
 
 class SourceCannotAnswer(RuntimeError):
-    """The source works but cannot answer this question (e.g. it does not have
-    the paper whose citations were asked for). Not a failure, not zero."""
+    """The source works but cannot answer this question: not a failure, not zero."""
 
 def _clean_doi(doi):
-    """Accept a DOI as written anywhere: bare, "doi:…", or a doi.org link."""
     d = (doi or "").strip()
     d = re.sub(r"^(?:https?://(?:dx\.)?doi\.org/|doi:\s*)", "", d, flags=re.I)
     return d.strip()
@@ -3979,12 +3379,6 @@ def _no_key_message(key):
             f"Add one in MedSearch's Settings ({setting}).")
 
 def _gather(jobs):
-    """
-    Run [(key, label, callable, query_used)] in parallel; each callable returns
-    (articles, total). Returns ([(label, articles)] in the order given, and the
-    report per key). An exception becomes that source's "failed" report, with
-    the reason, and the others carry on.
-    """
     reports, groups = {}, []
     with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, len(jobs))) as ex:
         futures = [(key, label, q, ex.submit(fn)) for key, label, fn, q in jobs]
@@ -4004,15 +3398,8 @@ def _gather(jobs):
     return groups, reports
 
 def merge_articles(groups):
-    """
-    One list from [(source_label, articles)], given in priority order: the
-    first source to return a paper keeps its record; later ones only fill what
-    it lacks (DOI, PMID, abstract, citation count) and add their name to
-    `found_in`. Two records are the same paper by DOI; failing that by PMID;
-    failing that as two halves of one work (_work_keys), whatever their DOIs;
-    failing that by normalised title — but a title match
-    between two records whose DOIs (or PMIDs) differ is two papers, not one.
-    """
+    """Groups come in priority order: the first record stays, later ones fill its gaps.
+    A title match between differing DOIs or PMIDs is two papers, not one."""
     merged, by_doi, by_pmid, by_title, by_work = [], {}, {}, {}, {}
     for label, arts in groups:
         for a in arts:
@@ -4054,24 +3441,11 @@ def merge_articles(groups):
                     by_work.setdefault(w, hit)
     return merged
 
-# Scopus reads a sentence as a search. PubMed ANDs every word (tagged [tiab]
-# in strict mode) and Web of Science and arXiv do much the same, so a long
-# question finds nothing there: those get the short keyword form when given.
 _LONG_QUERY_SOURCES = {"scopus"}
 
 def merged_search(query, sources=("pubmed", "scopus", "wos"), max_results=10,
                   keywords=None, year_from=None, year_to=None, strict=True,
                   sort="relevance", author=None, institution=None):
-    """
-    Run one search across `sources` (keys of SOURCES) at once and return
-    {"query", "keywords", "articles": one deduplicated list, "sources": a
-    report per source}. `query` may be a long natural-language question; if
-    `keywords` is given, every source except Scopus is sent that instead, and
-    each report's "query" says what that source was actually sent. Any
-    `max_results` works: Scopus is asked in pages of 25. `author` and
-    `institution` (names, or what people_filter takes) narrow every source
-    that can be narrowed; the others report "not indexed", saying why.
-    """
     people = people_filter(author, institution)
     by_key = {row[0]: row for row in SOURCES}
     unknown = [k for k in sources if k not in by_key]
@@ -4079,15 +3453,13 @@ def merged_search(query, sources=("pubmed", "scopus", "wos"), max_results=10,
         raise ValueError(f"Unknown source(s) {', '.join(map(repr, unknown))}; "
                          f"the sources are {', '.join(by_key)}.")
     jobs, reports = [], {}
-    for key in [k for k in by_key if k in sources]:          # dedup priority order
+    for key in [k for k in by_key if k in sources]:
         _k, label, fn, takes_strict = by_key[key]
         if key in _KEY_REQUIRED and not (CONFIG.get(_KEY_REQUIRED[key][0]) or "").strip():
             reports[key] = {"label": label, "status": "no key", "count": None, "total": None,
                             "error": _no_key_message(key), "query": None}
             continue
         q = query if key in _LONG_QUERY_SOURCES or not keywords else keywords
-        # Only the PubMed-based sources take `strict`; search_wos and the
-        # others have no such argument and would refuse it.
         kwargs = {"sort": sort, "strict": strict} if takes_strict else {"sort": sort}
         if people:
             kwargs["people"] = people
@@ -4101,8 +3473,7 @@ def merged_search(query, sources=("pubmed", "scopus", "wos"), max_results=10,
             "sources": {k: reports[k] for k in by_key if k in reports}}
 
 def _pubmed_citing(doi, max_r):
-    """PubMed's "cited in" list for a DOI: the PubMed papers whose reference
-    lists (as deposited in PubMed Central) cite it. Needs no key."""
+    """Covers only reference lists deposited in PubMed Central. Needs no key."""
     kp = _ncbi_key_param()
     term = urllib.parse.quote(f'"{doi}"[AID]')
     data, status = fetch_json(f"{EUTILS}/esearch.fcgi?db=pubmed&term={term}&retmode=json{kp}")
@@ -4122,15 +3493,13 @@ def _pubmed_citing(doi, max_r):
         for db in ls.get("linksetdbs") or []:
             if db.get("linkname") == "pubmed_pubmed_citedin":
                 citing += [str(x) for x in db.get("links") or []]
-    # PubMed can list a paper among its own citers; it is not one.
     citing = [c for c in dict.fromkeys(citing) if c not in ids]
     if not citing:
         return [], 0
     return pubmed_records(citing[:max_r]), len(citing)
 
 def _scopus_citing(doi, max_r):
-    """Scopus's citing documents for a DOI: find the paper's EID, then every
-    record whose references include it (REFEID)."""
+    """REFEID needs an entitlement on the Scopus key."""
     found, _ = scopus_entries(f"DOI({doi})", 1)
     if not found:
         raise SourceCannotAnswer("Scopus has no record with this DOI, so it cannot say who cites it.")
@@ -4142,8 +3511,7 @@ def _scopus_citing(doi, max_r):
     return fill_abstracts_from_pubmed([_scopus_article(e) for e in entries]), total
 
 def _openalex_citing(doi, max_r):
-    """OpenAlex's citing works for a DOI: find the work (free), then every work
-    that cites it, newest first, 200 a page ($0.0001 a page). Needs no key."""
+    """200 works a page, $0.0001 a page. Needs no key."""
     work = _openalex_get(f"/works/doi:{urllib.parse.quote(doi)}", {"select": "id"},
                          missing="OpenAlex has no record with this DOI, so it cannot say "
                                  "who cites it.")
@@ -4174,15 +3542,7 @@ _CITING_SOURCES = {"pubmed":   ("PubMed", _pubmed_citing),
                    "openalex": ("OpenAlex", _openalex_citing)}
 
 def cited_by(doi, sources=("pubmed", "scopus", "openalex"), max_results=200, enrich=True):
-    """
-    The works citing `doi`, as ordinary article records merged across sources
-    (by DOI, then PMID, then title), newest first: {"doi", "articles",
-    "sources": a report per source}. PubMed's list covers citations deposited
-    in PubMed Central; Scopus's covers its own index and needs the Scopus key
-    (and an entitlement to ask by REFEID); OpenAlex's needs no key.
-    `max_results` caps each source. enrich=False skips the per-paper
-    open-access and retraction lookups (much faster for long lists).
-    """
+    """Newest first. `max_results` caps each source; enrich=False skips slow lookups."""
     doi = _clean_doi(doi)
     if not doi:
         raise ValueError("cited_by needs a DOI, e.g. 10.1000/xyz123.")
@@ -4201,7 +3561,6 @@ def cited_by(doi, sources=("pubmed", "scopus", "openalex"), max_results=200, enr
     groups, ran = _gather(jobs)
     reports.update(ran)
     articles = merge_articles(groups)
-    # Newest first; a paper without a year goes last, not first ("n.d." > "2").
     articles.sort(key=_year_key, reverse=True)
     if enrich:
         enrich_access(articles)
@@ -4209,25 +3568,18 @@ def cited_by(doi, sources=("pubmed", "scopus", "openalex"), max_results=200, enr
     return {"doi": doi, "articles": articles,
             "sources": {k: reports[k] for k in _CITING_SOURCES if k in reports}}
 
-# ══════════════════════════════════════════════════════════════════════════════
-#  DOI SEARCH  (a search box holding only DOIs looks those papers up)
-# ══════════════════════════════════════════════════════════════════════════════
-# Each ticked source is asked by its own DOI field. The DOIs none of them
-# returned are then asked of Crossref, so a real DOI always shows its paper.
+# ── DOI search ──────────────────────────────────
 
-MAX_DOIS = 50            # one PubMed lookup (see _DOI_BATCH); Web of Science's page size
+MAX_DOIS = 50            # one _DOI_BATCH; Web of Science's page size
 
-# "10.", the registrant's number, "/", then anything but a space: old Wiley
-# DOIs hold ; ( ) < > and are DOIs all the same.
+# Old Wiley DOIs hold ; ( ) < >.
 _DOI_RE = re.compile(r"10\.\d{4,9}/\S+")
 _DOI_ORG = re.compile(r"^(?:https?://)?(?:dx\.|www\.)?doi\.org/", re.I)
-# What publishers' links carry after the DOI: the page's view, or a PDF.
 _DOI_LINK_TAIL = re.compile(r"(?:/(?:full|abstract|pdf|epdf|epub|fulltext|full\.pdf|meta|"
                             r"references|figures|summary|html))+$|\.pdf$", re.I)
 _ARXIV_DOI = re.compile(r"10\.48550/arxiv\.(.+)", re.I)
 
 def _doi_of(token):
-    """The DOI one word of the search box stands for, or None."""
     t = re.sub(r"^[(\[<\"']+", "", token)
     if _DOI_ORG.match(t):
         t = urllib.parse.unquote(re.split(r"[?#]", _DOI_ORG.sub("", t))[0])
@@ -4236,12 +3588,11 @@ def _doi_of(token):
         m = re.search(r"(?:^|/)(10\.\d{4,9}/.+)", urllib.parse.unquote(parts.path))
         if m:
             t = _DOI_LINK_TAIL.sub("", m.group(1))
-            # bioRxiv and medRxiv put the version, and the view, after it:
-            # …/10.1101/2020.03.22.002386v3.full.pdf
+            # bioRxiv and medRxiv: …/10.1101/2020.03.22.002386v3.full.pdf
             if re.search(r"(?:^|\.)(?:bio|med)rxiv\.org$", parts.hostname or "", re.I):
                 t = re.sub(r"v\d+(?:\.[\w.-]+)?$", "", t)
         else:
-            # PLOS keeps it in the query: …/article?id=10.1371/journal.pone.0123456
+            # PLOS: …/article?id=10.1371/journal.pone.0123456
             t = next((v for vals in urllib.parse.parse_qs(parts.query).values()
                       for v in vals if _DOI_RE.fullmatch(v)), "")
     t = t.rstrip(".\"'")
@@ -4251,15 +3602,9 @@ def _doi_of(token):
     return t if _DOI_RE.fullmatch(t) else None
 
 def dois_in_query(query):
-    """
-    The DOIs a search box holds, each once and in the order given, when it
-    holds nothing but DOIs: bare, after "doi:" or "DOI", as doi.org links or as
-    publisher links with the DOI in them, separated by spaces, commas or
-    semicolons. A box with anything else in it is an ordinary search: [].
-    """
+    """The DOIs in a box holding nothing else; [] makes it an ordinary search."""
     q = re.sub(r"\bdoi\s*:?\s*(?=10\.\d)", "", query or "", flags=re.I)
-    # A comma or semicolon separates only where the next DOI begins, since
-    # old Wiley DOIs have semicolons inside them ("…3.0.CO;2-8").
+    # Old Wiley DOIs hold semicolons ("…3.0.CO;2-8"): split only where a DOI begins.
     q = re.sub(r"[,;]+(?=\s|$|https?://|(?:dx\.|www\.)?doi\.org/|10\.\d)", " ", q, flags=re.I)
     dois, seen = [], set()
     for token in q.split():
@@ -4272,14 +3617,7 @@ def dois_in_query(query):
     return dois
 
 def doi_lookup(key, fn, dois, report=None):
-    """
-    The papers with these DOIs in one source, as (articles, total), asked by
-    that source's own DOI field; `fn` is the source's search function. Only a
-    record whose DOI is one of those asked is kept: PubMed's DOI field also
-    returns the other versions of a Cochrane review. Raises SourceCannotAnswer
-    for a source that has no DOIs to look up. `report` goes to Crossref, which
-    lists there the DOIs it has no record of (see crossref_records).
-    """
+    """Keeps only the DOIs asked: PubMed also returns a Cochrane review's other versions."""
     n = len(dois)
     if key == "arxiv":
         ids = [m.group(1) for m in map(_ARXIV_DOI.fullmatch, dois) if m]
@@ -4325,9 +3663,7 @@ def _crossref_year(msg):
     return ""
 
 def _jats_text(s):
-    """Plain text out of JATS markup, Crossref's ("<jats:p>") or Europe PMC's
-    ("<p>"). A section's title becomes a "Title:" label, except the bare
-    "Abstract" heading."""
+    """Titles become "Title:" labels, except the bare "Abstract" heading."""
     s = re.sub(r"<(?:jats:)?title>\s*Abstract\s*</(?:jats:)?title>", " ", s or "", flags=re.I)
     s = re.sub(r"<(?:jats:)?title>(.*?)</(?:jats:)?title>", r" \1: ", s, flags=re.I | re.S)
     s = re.sub(r"</?(?:jats:)?(?:p|sec|list|list-item|h\d)\b[^>]*>", " ", s)
@@ -4347,9 +3683,6 @@ def _crossref_article(msg):
             else "book" if msg.get("type") in _CROSSREF_BOOKS else None)
     book = None
     if kind:
-        # A chapter's containers are its series, if any, then its book; a
-        # whole book's, a series or a platform, so a book shows its
-        # publisher where a paper shows its journal.
         if kind == "chapter":
             journal = (msg.get("container-title") or [journal])[-1]
         publisher = (msg.get("publisher") or "").strip()
@@ -4372,13 +3705,6 @@ def _crossref_article(msg):
                     book=book)
 
 def crossref_records(dois, report=None):
-    """
-    Crossref's record of each DOI, as articles in the order given: what a DOI
-    search shows for the papers no searched database returned. The DOIs
-    Crossref has no record of are listed in report["unknown"], the ones it did
-    not answer for in report["failed"]. Raises, saying why, when it answered
-    for none of them.
-    """
     ua = "MedSearch/1.0" + (f" (mailto:{_contact_email()})" if _contact_email() else "")
     def one(doi):
         return fetch_json(f"https://api.crossref.org/works/{urllib.parse.quote(doi)}",
@@ -4398,11 +3724,9 @@ def crossref_records(dois, report=None):
         report["unknown"], report["failed"] = unknown, failed
     if failed and not arts and not unknown:
         raise RuntimeError("Crossref didn't respond. Check your connection and try again.")
-    # Crossref has no abstract for many papers; PubMed has most of them.
     return enrich_access(fill_abstracts_from_pubmed(arts)), 0
 
 def _doi_missing_text(unknown, failed):
-    """What a DOI search says about the DOIs it found no paper for."""
     def listed(ds):
         return ds[0] if len(ds) == 1 else ", ".join(ds[:-1]) + " and " + ds[-1]
     parts = []
@@ -4417,16 +3741,16 @@ def _doi_missing_text(unknown, failed):
                      "Try again in a moment.")
     return " ".join(parts)
 
+# ── Results as text ─────────────────────────────
+
 def _first_author(a):
     names = a.get("author_list") or [n for n in (a.get("authors") or "").split(";") if n.strip()]
     if not names:
         return ""
     first = names[0].replace(" et al.", "").strip()
-    # "Surname, Given" (PubMed) and "Surname G." (Scopus) both become "Surname".
     return re.sub(r"(?:\s+[A-Z]\.(?:-?[A-Z]\.)*)+$", "", first.split(",")[0]).strip()
 
 def compact_line(a):
-    """One line per paper: year · first author · journal · title · DOI · sources."""
     ident = f"doi:{a['doi']}" if a.get("doi") else (f"PMID {a['pmid']}" if a.get("pmid") else "no DOI")
     found = "+".join(a.get("found_in") or [a.get("source") or "?"])
     parts = [str(a.get("year") or "n.d."), _first_author(a) or "(no author)",
@@ -4434,11 +3758,6 @@ def compact_line(a):
     return " · ".join(p for p in parts if p)
 
 def compact_report(result):
-    """
-    Printable text for what merged_search or cited_by returned: one line per
-    source (its count, or FAILED / NO KEY / NOT INDEXED with the reason), then
-    one line per paper.
-    """
     lines = []
     for rep in result.get("sources", {}).values():
         if rep["status"] == "ok":
@@ -4451,13 +3770,9 @@ def compact_report(result):
     lines += [compact_line(a) for a in result.get("articles", [])]
     return "\n".join(lines)
 
-# ══════════════════════════════════════════════════════════════════════════════
-#  EXPORT
-# ══════════════════════════════════════════════════════════════════════════════
+# ── Export ──────────────────────────────────────
 
 def _author_names(a):
-    """Full author list for export: the source's complete list when we have
-    it, else the display string split back into names (minus "et al.")."""
     if a.get("author_list"):
         return list(a["author_list"])
     raw = (a.get("authors") or "").replace(" et al.", "")
@@ -4470,8 +3785,7 @@ _BIB_SPECIAL = {"\\": r"\textbackslash{}", "{": r"\{", "}": r"\}", "&": r"\&",
                 "~": r"\textasciitilde{}", "^": r"\textasciicircum{}"}
 
 def _bib(text):
-    """Escape a value for a BibTeX field. Unbalanced braces in a title used to
-    break the whole .bib file; LaTeX specials break the document that cites it."""
+    """Unbalanced braces break the whole .bib file."""
     return "".join(_BIB_SPECIAL.get(ch, ch) for ch in str(text or ""))
 
 def _bib_key(a, i, used):
@@ -4486,31 +3800,18 @@ def _bib_key(a, i, used):
     used.add(key)
     return key
 
-# ── Where exports go (his choice, 20 Oct) ──────────────────────────────────
-# The Mac: a folder INSIDE MedSearch.app (Contents/Exports), out of the home
-# folder. It goes with the app: the updater carries it into the new app
-# (_swap_script), and Uninstall puts it in the Trash with the app. When the
-# app cannot be written to (a source run, an app installed by another user
-# on a shared Mac), the home folder's medsearch_exports, as before.
-# iOS: the folder the person picked once in Files (Downloads), held by a
-# security-scoped bookmark the shell keeps (ios/src/medsearch/exports.py):
-# an app cannot write to Downloads without that one pick. The shell sets
-# EXPORTS_FOLDER to a function that opens that folder for the length of a
-# `with`, yielding its Path, or None when none is picked or it has gone.
-# Windows: the home folder's medsearch_exports, as before.
+# Mac: inside the app, so _swap_script must carry it over and Uninstall trashes it.
+# iOS: the shell sets a function whose `with` opens the picked folder, or yields None.
 EXPORTS_FOLDER = None
-# And a function giving that folder's name for Settings (None: none picked).
 EXPORTS_FOLDER_NAME = None
 
-# The app's own windows follow Settings › Appearance through this: the Mac's
-# GUI start and the iOS shell set it to a function taking "system", "light"
-# or "dark" (the page follows by itself).
+# ── Appearance ──────────────────────────────────
+# Set by the GUI shell: a function taking "system", "light" or "dark".
 APPEARANCE_HOOK = None
 APPEARANCES = ("system", "light", "dark")
 
 
 def appearance():
-    """Settings › Appearance: system, light or dark."""
     value = CONFIG.get("appearance")
     return value if value in APPEARANCES else "system"
 
@@ -4523,9 +3824,9 @@ def _tell_appearance_hook():
             print(f"  appearance: the windows were not told ({e})")
 
 
+# ── Export folder ───────────────────────────────
+
 def exports_folder_name():
-    """iOS: the picked folder's name, shown in Settings; None elsewhere or
-    while none is picked."""
     try:
         return EXPORTS_FOLDER_NAME() if EXPORTS_FOLDER_NAME else None
     except Exception:
@@ -4533,12 +3834,11 @@ def exports_folder_name():
 
 
 class NeedsFolder(Exception):
-    """iOS: no folder picked for exports yet (or it has gone)."""
+    """iOS: no folder picked for exports, or it has gone."""
 
 
 def _exports_in_app():
-    """MedSearch.app/Contents/Exports, when this is the installed Mac app and
-    it can be written to; else None."""
+    """None unless this is the installed Mac app and it can be written to."""
     if sys.platform != "darwin" or not getattr(sys, "frozen", False):
         return None
     folder = _this_bundle() / "Contents" / "Exports"
@@ -4553,9 +3853,7 @@ def _exports_in_app():
 
 
 def _move_old_exports(into):
-    """The exports from before (~/medsearch_exports) move into the app's
-    folder once, and the emptied folder goes. A name already taken there is
-    left where it was."""
+    """A name already taken in the new folder stays in the old one."""
     old = Path.home() / "medsearch_exports"
     if not old.is_dir():
         return
@@ -4567,7 +3865,7 @@ def _move_old_exports(into):
             except OSError:
                 pass
     try:
-        old.rmdir()                     # only when emptied
+        old.rmdir()
     except OSError:
         pass
 
@@ -4576,10 +3874,9 @@ from contextlib import contextmanager
 
 @contextmanager
 def exports_folder():
-    """The folder an export is written to, for the length of a `with`.
-    Raises NeedsFolder on iOS while no folder has been picked."""
+    """Raises NeedsFolder on iOS while no folder is picked."""
     if sys.platform == "ios":
-        if EXPORTS_FOLDER is None:          # no shell to ask: the app's own Documents
+        if EXPORTS_FOLDER is None:          # no shell to ask
             folder = _documents_dir("Documents")
             folder.mkdir(parents=True, exist_ok=True)
             yield folder
@@ -4605,8 +3902,7 @@ def do_export(articles, query, fmt, synthesis="", base=None):
         with exports_folder() as folder:
             return do_export(articles, query, fmt, synthesis, base=folder)
     paths = []
-    # The AI's own text travels with its warning: an exported file is read,
-    # and passed on, away from MedSearch.
+    # An exported file is read away from MedSearch, so the AI warning travels with it.
     ai_note = ("Written by AI: it can be wrong or leave things out. "
                "Check it against the papers. Not medical advice.")
     if fmt in ("md", "all"):
@@ -4650,12 +3946,9 @@ def do_export(articles, query, fmt, synthesis="", base=None):
         for i, a in enumerate(articles, 1):
             bk = a.get("book")
             fields = [("title", "{" + _bib(a["title"]) + "}"),
-                      # BibTeX separates authors with " and "; "; " made one garbled name
                       ("author", " and ".join(_bib(n) for n in _author_names(a))),
                       ("year", _bib(re.sub(r"\D", "", str(a.get("year", "")))[:4]))]
             if bk:
-                # A chapter is a part of a book (@incollection), with the book's
-                # title and editors; a whole book is a @book.
                 if bk["kind"] == "chapter":
                     fields.append(("booktitle", "{" + _bib(bk.get("title") or "") + "}"
                                    if bk.get("title") else ""))
@@ -4681,13 +3974,11 @@ def do_export(articles, query, fmt, synthesis="", base=None):
             bk = a.get("book")
             kind = ("CHAP" if bk["kind"] == "chapter" else "BOOK") if bk else "JOUR"
             lines += [f"TY  - {kind}", f"TI  - {a['title']}"]
-            # RIS takes one AU line per author
             lines += [f"AU  - {n}" for n in _author_names(a)]
             lines.append(f"PY  - {re.sub(r'[^0-9]', '', str(a.get('year', '')))[:4]}")
             if not bk:
                 lines.append(f"T2  - {a.get('journal','')}")
             else:
-                # T2 is a chapter's book; A2 its editors.
                 if bk["kind"] == "chapter" and bk.get("title"):
                     lines.append(f"T2  - {bk['title']}")
                 lines += [f"A2  - {n}" for n in bk.get("editors") or []]
@@ -4703,18 +3994,11 @@ def do_export(articles, query, fmt, synthesis="", base=None):
         p.write_text("\n".join(lines), encoding="utf-8"); paths.append(str(p))
     return paths
 
-# ══════════════════════════════════════════════════════════════════════════════
-#  ZOTERO EXPORT  (via the local connector on port 23119)
-# ══════════════════════════════════════════════════════════════════════════════
+# ── Zotero: the desktop app's connector ─────────
 
 ZOTERO_CONNECTOR = "http://127.0.0.1:23119"
 
 def _parse_creators(authors_str):
-    """
-    Turn our 'Lastname, F.; Lastname2, G.; ...' author string into Zotero's
-    creators array: [{creatorType, firstName, lastName}, ...].
-    Handles the ' et al.' suffix and single-field names gracefully.
-    """
     creators = []
     if not authors_str:
         return creators
@@ -4729,13 +4013,10 @@ def _parse_creators(authors_str):
                              "firstName":first.strip(),
                              "lastName":last.strip()})
         else:
-            # No comma — store as a single-field name (Zotero supports this)
             creators.append({"creatorType":"author", "name":name})
     return creators
 
 def article_to_zotero_item(a):
-    """Map one of our article dicts to a Zotero item: a journalArticle, or for
-    a book a book, and for a chapter a bookSection."""
     bk = a.get("book")
     item = {
         "itemType":         "journalArticle",
@@ -4759,8 +4040,7 @@ def article_to_zotero_item(a):
             if value:
                 item[field] = value
     if a.get("doi"):
-        # Zotero keeps a DOI field on articles only; elsewhere it reads one
-        # from the Extra field.
+        # Zotero has a DOI field on articles only; elsewhere it reads Extra.
         if bk:
             extra.append(f"DOI: {a['doi']}")
         else:
@@ -4771,7 +4051,6 @@ def article_to_zotero_item(a):
     elif a.get("pmid"):
         item["url"] = f"https://pubmed.ncbi.nlm.nih.gov/{a['pmid']}/"
     if a.get("pmid"):
-        # store PMID in the Extra field, a common convention
         extra.append(f"PMID: {a['pmid']}")
     if a.get("retraction") == "retracted":
         extra.append("RETRACTED")
@@ -4780,7 +4059,6 @@ def article_to_zotero_item(a):
     return item
 
 def zotero_ping():
-    """Return True if the Zotero desktop app's connector is reachable."""
     try:
         req = urllib.request.Request(f"{ZOTERO_CONNECTOR}/connector/ping",
                                      headers={"User-Agent":"MedSearch"})
@@ -4790,10 +4068,6 @@ def zotero_ping():
         return False
 
 def zotero_save(articles):
-    """
-    POST items to the local Zotero connector's /connector/saveItems endpoint.
-    Returns (ok, message). Zotero must be open with the connector available.
-    """
     items = [article_to_zotero_item(a) for a in articles]
     payload = json.dumps({
         "items": items,
@@ -4819,15 +4093,9 @@ def zotero_save(articles):
         return False, f"Could not reach Zotero: {e}"
 
 
-# ── Zotero's web API: saving without the desktop app (20 Oct) ───────────────
-# The iPhone has no Zotero connector, and a Mac without Zotero open has none
-# either. With a Zotero API key (zotero.org/settings/keys, write access) the
-# items go straight into the person's online library, which every Zotero app
-# then syncs, the iPhone's included. The key is a secret like the others: in
-# the Keychain, and so on the iPhone too through iCloud Keychain. The items are
-# the connector's (article_to_zotero_item), whose fields are Zotero's own.
+# ── Zotero's web API: needs a key with write access ───
 ZOTERO_API = "https://api.zotero.org"
-_ZOTERO_USERS = {}                  # key -> the user id it belongs to
+_ZOTERO_USERS = {}                  # key -> user id
 
 
 def _zotero_key():
@@ -4846,7 +4114,6 @@ def _zotero_request(path, key, payload=None):
 
 
 def zotero_web_save(articles):
-    """POST items to the key owner's Zotero library. Returns (ok, message)."""
     key = _zotero_key()
     try:
         uid = _ZOTERO_USERS.get(key)
@@ -4861,7 +4128,7 @@ def zotero_web_save(articles):
             _ZOTERO_USERS[key] = uid
         items = [article_to_zotero_item(a) for a in articles]
         saved, failed = 0, []
-        for i in range(0, len(items), 50):              # the API takes 50 at a time
+        for i in range(0, len(items), 50):              # the API's limit
             answer = _zotero_request(f"/users/{uid}/items", key, items[i:i + 50])
             saved += len(answer.get("successful") or answer.get("success") or {})
             failed += [f.get("message", "") for f in (answer.get("failed") or {}).values()]
@@ -4880,9 +4147,7 @@ def zotero_web_save(articles):
 
 
 def zotero_send(articles):
-    """The desktop app's connector when it is running (it files into the
-    collection open there); otherwise the web API with the person's key.
-    Returns a JSON-able answer for the page."""
+    """The connector first: it files into the collection open in the desktop app."""
     if sys.platform != "ios" and zotero_ping():
         ok, msg = zotero_save(articles)
         return {"ok": ok, "available": True, "via": "app", "message": msg}
@@ -4897,9 +4162,7 @@ def zotero_send(articles):
                         "in Settings to save without it.")}
 
 
-# ══════════════════════════════════════════════════════════════════════════════
-#  SESSION STORE  (in-memory, per-process)
-# ══════════════════════════════════════════════════════════════════════════════
+# ── Session store (in memory; only the history persists) ───
 
 HISTORY_FILE = CONFIG_DIR / "history.json"
 _HISTORY_MAX = 50
@@ -4918,19 +4181,15 @@ def _save_history():
     except Exception:
         pass
 
-# Recent searches persist across launches; results stay per-process.
-# offsets: per-source start of the NEXT "load more" batch.
+# offsets: per source, where the next "load more" batch starts.
 SESSION = {"articles": [], "query": "", "history": _load_history(),
            "last_synthesis": "", "offsets": {}}
 
-# ══════════════════════════════════════════════════════════════════════════════
-#  FLASK ROUTES
-# ══════════════════════════════════════════════════════════════════════════════
+# ── Flask routes ────────────────────────────────
 
 @app.before_request
 def _guard():
-    # Only answer requests addressed to the loopback name we serve on. A DNS-
-    # rebinding page arrives with its own hostname and is refused here.
+    # Loopback names only: a DNS-rebinding page arrives with its own hostname.
     host = (request.host or "").rsplit(":", 1)[0]
     if host not in ("127.0.0.1", "localhost"):
         return "Forbidden", 403
@@ -4948,7 +4207,6 @@ def _no_framing(resp):
     return resp
 
 def _json_body():
-    """The request's JSON object, or {} for a missing or malformed body."""
     data = request.get_json(silent=True)
     return data if isinstance(data, dict) else {}
 
@@ -4959,9 +4217,7 @@ def _int_or_none(v):
         return None
 
 def _asset_version():
-    """A short hash of the page's own CSS/JS, appended to their URLs. The
-    embedded browser caches static files, and after an update it must never
-    pair the new HTML with yesterday's script."""
+    """Cache-buster: after an update, new HTML must never run a cached old script."""
     h = hashlib.sha256()
     for rel in ("static/css/app.css", "static/css/touch.css",
                 "static/js/boot.js", "static/js/app.js"):
@@ -4974,8 +4230,6 @@ def _asset_version():
 ASSET_V = _asset_version()
 
 def _start_sources():
-    """The databases the top bar starts with: the ones last ticked, and PubMed
-    when none (a search needs at least one)."""
     known = {k for k, *_ in SOURCES}
     saved = CONFIG.get("search_sources")
     ticked = [k for k in saved if k in known] if isinstance(saved, list) else []
@@ -4983,7 +4237,6 @@ def _start_sources():
 
 @app.route("/appearance", methods=["POST"])
 def remember_appearance():
-    """Settings › Appearance, kept and passed to the app's own windows."""
     value = _json_body().get("appearance")
     if value not in APPEARANCES:
         return jsonify({"ok": False, "message": "Appearance is system, light or dark."}), 400
@@ -4994,7 +4247,6 @@ def remember_appearance():
 
 @app.route("/languages", methods=["POST"])
 def remember_languages():
-    """The languages set under Options, kept for the next start."""
     given = _json_body().get("languages")
     if not isinstance(given, list):
         return jsonify({"ok": False, "message": "No list of languages was sent."}), 400
@@ -5004,7 +4256,6 @@ def remember_languages():
 
 @app.route("/sources", methods=["POST"])
 def remember_sources():
-    """The user's own ticks in the Databases panel, kept for the next start."""
     given = _json_body().get("sources")
     if not isinstance(given, list):
         return jsonify({"ok": False, "message": "No list of databases was sent."}), 400
@@ -5015,18 +4266,17 @@ def remember_sources():
 
 @app.route("/")
 def index():
-    pull_library_setup()      # the other device's libraries, if newer (iCloud Keychain)
+    pull_library_setup()
     has_key = ai_ready()
     ai_pref = CONFIG.get("ai_enabled", True)
-    # Optional deep-link from a launch with --query: /?q=...&src=...
     auto_query  = (request.args.get("q") or "").strip()
     auto_source = (request.args.get("src") or CONFIG.get("default_source","pubmed") or "pubmed").strip()
     return render_template("index.html",
                            token=APP_TOKEN,
                            asset_v=ASSET_V,
-                           ai_on=(has_key and ai_pref),   # active only if key AND enabled
-                           has_ai_key=has_key,             # whether a key exists at all
-                           ai_provider=ai_provider(),      # which service the AI talks to
+                           ai_on=(has_key and ai_pref),
+                           has_ai_key=has_key,
+                           ai_provider=ai_provider(),
                            ai_provider_label=PROVIDERS[ai_provider()]["label"],
                            history=SESSION["history"][-10:],
                            saved=load_saved(),
@@ -5048,8 +4298,6 @@ def index():
                            auto_query=auto_query,
                            auto_source=auto_source,
                            on_windows=(sys.platform == "win32"),
-                           # The iOS app is updated by the App Store (or Xcode):
-                           # no update check, no Updates field in Settings.
                            on_ios=(sys.platform == "ios"),
                            exports_folder_name=exports_folder_name(),
                            appearance=appearance(),
@@ -5060,26 +4308,20 @@ def ping():
     """Lets a second launch recognise that MedSearch is already running."""
     return jsonify({"app": "medsearch", "version": get_local_version()})
 
-# The native window, once created, so a second launch can bring it forward.
 _MAIN_WINDOW = None
-# The menu bar item (statusbar.py), on macOS once the window exists.
 _STATUSBAR = None
 
 @app.route("/focus", methods=["POST"])
 def focus_window():
     w = _MAIN_WINDOW
     if _STATUSBAR is not None:
-        # The window may be hidden in the menu bar, with no Dock icon: showing it
-        # through the menu bar item brings both back (and un-minimises it). The
-        # Windows tray hands the same to its GUI thread itself.
+        # The window may be hidden with no Dock icon: the menu bar item restores both.
         if sys.platform == "darwin":
             from PyObjCTools import AppHelper
             AppHelper.callAfter(_STATUSBAR.show)
         else:
             _STATUSBAR.show()
-        # AppKit work happens on the main thread, so the answer can only say
-        # whether there is a window to show, which is what the caller needs:
-        # false means "no native window here, open the browser instead".
+        # show() runs later on the main thread; false means no native window, so open the browser.
         return jsonify({"ok": w is not None})
     if w is not None:
         try:
@@ -5094,7 +4336,6 @@ def focus_window():
 
 @app.route("/usage")
 def usage_report():
-    """What the AI has cost this month, for the Settings panel."""
     u = load_usage()
     return jsonify({"month": u["month"], "cost": round(u["cost"], 4),
                     "calls": u["calls"], "unpriced_calls": u.get("unpriced_calls", 0),
@@ -5104,7 +4345,6 @@ def usage_report():
 
 @app.route("/ai/local/models", methods=["POST"])
 def ai_local_models():
-    """The models the local server offers, for the list in Settings."""
     try:
         base = clean_local_url(_json_body().get("url"))
         return jsonify({"ok": True, "url": base, "models": local_models(base)})
@@ -5113,7 +4353,6 @@ def ai_local_models():
 
 @app.route("/ai/toggle", methods=["POST"])
 def ai_toggle():
-    """Turn AI features on/off (user preference, persisted)."""
     data = _json_body()
     CONFIG["ai_enabled"] = bool(data.get("enabled", True))
     save_config(CONFIG)
@@ -5121,12 +4360,7 @@ def ai_toggle():
 
 @app.route("/proxy/active", methods=["POST"])
 def set_active_proxy():
-    """
-    Set which institution is active (persisted). The index refers to the
-    frontend's merged list (predefined UniTN/ASUIT/FBK first, then customs),
-    which buildInstitutions() reconstructs deterministically, so we just store
-    the integer. -1 means "no library / don't proxy".
-    """
+    """An index into the page's merged list (buildInstitutions()); -1 means no proxy."""
     data = _json_body()
     try:
         CONFIG["active_proxy"] = int(data.get("index", 0))
@@ -5137,19 +4371,14 @@ def set_active_proxy():
 
 @app.route("/guidelines/bodies")
 def guideline_bodies():
-    """List the available national guideline bodies (for the country picker)."""
     out = [{"code": code, "name": b["name"], "country": b["country"],
             "prefill": b["prefill"]}
            for code, b in NATIONAL_GUIDELINE_BODIES.items()]
-    # stable, country-name order
     out.sort(key=lambda x: x["country"])
     return jsonify({"bodies": out, "selected": CONFIG.get("guideline_country", "")})
 
 @app.route("/guidelines/country", methods=["POST"])
 def remember_guideline_country():
-    """The country picked in the guidelines panel, kept the moment it is
-    picked: kept only when its button was pressed, a pick without a press
-    was lost at the next start (every update, his Mac, 21 Oct)."""
     code = (_json_body().get("country") or "").strip().lower()
     if code not in NATIONAL_GUIDELINE_BODIES:
         return jsonify({"ok": False, "message": "Unknown country."}), 400
@@ -5159,19 +4388,12 @@ def remember_guideline_country():
 
 @app.route("/guidelines/link", methods=["POST"])
 def guideline_link():
-    """
-    Build the URL to open for a national guideline body. If the body supports a
-    query parameter, the current search query is pre-filled; otherwise we return
-    the portal/search URL for the user to type into. Also persists the chosen
-    country so it's remembered.
-    """
     data = _json_body()
     code = (data.get("country") or "").strip().lower()
     query = (data.get("query") or "").strip()
     body = NATIONAL_GUIDELINE_BODIES.get(code)
     if not body:
         return jsonify({"ok": False, "message": "Unknown country."}), 200
-    # Remember the selection
     CONFIG["guideline_country"] = code
     save_config(CONFIG)
     url = body["url"]
@@ -5181,7 +4403,6 @@ def guideline_link():
             url = url.replace("{q}", urllib.parse.quote(query))
             prefilled = True
         else:
-            # no query to fill — strip to the bare search page
             url = url.split("?")[0]
     return jsonify({"ok": True, "url": url, "name": body["name"],
                     "country": body["country"], "prefilled": prefilled})
@@ -5192,16 +4413,12 @@ def onboarding_dismiss():
     save_config(CONFIG)
     return jsonify({"ok": True})
 
-# ── Second launch → running window search handoff ─────────────────────────
-# A second launch (e.g. `app.py --query …`) can't reach into the running
-# window directly (separate process). It POSTs the search here; the window
-# polls /pending_search and runs anything queued, so the search happens INSIDE
-# the existing window. The menu bar item is in-process and doesn't need this.
+# ── Second launch: search handoff ──────────────────────────────────────────
+# Another process can't reach into the window, so the window polls /pending_search.
 _PENDING_SEARCH = {"query": None, "source": None, "ts": 0}
 
 @app.route("/queue_search", methods=["POST"])
 def queue_search():
-    """Menu-bar app posts a search request to be picked up by the native window."""
     data = _json_body()
     query = (data.get("query") or "").strip()
     source = (data.get("source") or CONFIG.get("default_source", "pubmed")).strip()
@@ -5214,12 +4431,10 @@ def queue_search():
 
 @app.route("/pending_search")
 def pending_search():
-    """Native window polls this; returns and clears any queued search."""
     q = _PENDING_SEARCH["query"]
     if not q:
         return jsonify({"pending": False})
     src = _PENDING_SEARCH["source"]
-    # Clear it so it runs once.
     _PENDING_SEARCH["query"] = None
     _PENDING_SEARCH["source"] = None
     return jsonify({"pending": True, "query": q, "source": src})
@@ -5229,15 +4444,8 @@ def pending_search():
 CHANGELOG_FILE = "CHANGELOG.md"
 
 def _published_commit():
-    """The commit GitHub's main branch is at now, "main" when GitHub answers
-    but not as expected, or None when GitHub cannot be reached.
-
-    raw.githubusercontent.com goes on serving a file of main for five minutes
-    after a push, so a new version was seen up to five minutes late. GitHub's
-    API is current, but it counts every call, even "not modified", against 60 an
-    hour per internet address, which a hospital's Macs share. git's own answer
-    to "which commit is main at?" is current and not counted, and a file at a
-    given commit never changes, so its cached copy is always the right one."""
+    """main's commit, "main" on an unexpected answer, None when GitHub is unreachable.
+    raw files of main lag 5 minutes and the API allows 60 calls an hour per address; git refs do neither."""
     refs, status = http_get(GITHUB_REFS, timeout=8)
     if refs is None:
         return None if status == 0 else "main"
@@ -5245,7 +4453,6 @@ def _published_commit():
     return m.group(1) if m else "main"
 
 def _github_file(name, commit):
-    """A file of the published MedSearch at that commit, or None."""
     body, _ = http_get(f"{GITHUB_RAW}/{commit}/{name}", timeout=8)
     return body
 
@@ -5253,20 +4460,15 @@ def _today():
     return datetime.now().strftime("%Y-%m-%d")
 
 def _update_deferred(version):
-    """Whether "Later" was pressed today on the offer of this version. A newer
-    version than the one put off is offered at once."""
     later = CONFIG.get("update_later")
     return (isinstance(later, dict) and later.get("version") == version
             and later.get("day") == _today())
 
 
 def changelog_entry(text, version):
-    """The lines under `## <version>` in a CHANGELOG, as a list. Empty when the
-    file has no entry for it — a version with nothing written about it must not
-    invent anything."""
     out, inside = [], False
     for line in (text or "").splitlines():
-        if line.startswith("## "):          # a heading ends the previous entry
+        if line.startswith("## "):
             inside = line[3:].strip() == str(version).strip()
             continue
         if inside and line.strip().startswith("- "):
@@ -5276,11 +4478,7 @@ def changelog_entry(text, version):
 
 @app.route("/update/check")
 def update_check():
-    """Compare local VERSION with the one on GitHub. No git needed for the check.
-
-    An installed MedSearch (the installers') is offered a version only once its
-    installer is on GitHub: the Release is built after the push, and an offer
-    that cannot be carried out yet is no offer."""
+    """An installed app is offered a version only once its installer is on GitHub."""
     local = get_local_version()
     commit = _published_commit()
     body = _github_file("VERSION", commit) if commit else None
@@ -5293,7 +4491,6 @@ def update_check():
     update_available = newer
     if kind in ("mac_app", "windows_app"):
         update_available = newer and _release_published(remote) is True
-    # What the new version changes, read from the same place it is published.
     changes = []
     if update_available:
         changes = changelog_entry(_github_file(CHANGELOG_FILE, commit), remote)
@@ -5303,17 +4500,13 @@ def update_check():
         "remote": remote,
         "kind": kind,
         "update_available": update_available,
-        # Only an installed MedSearch replaces itself.
         "can_apply": kind != "source",
         "changes": changes,
-        # Put off today: the window does not offer it by itself (Settings does).
         "deferred": update_available and _update_deferred(remote),
     })
 
 @app.route("/update/later", methods=["POST"])
 def update_later():
-    """The update offer was put off: not offered again by itself until tomorrow,
-    even across a restart."""
     version = str(_json_body().get("version") or "").strip()
     if not re.fullmatch(r"[\w.\- ]{1,20}", version):
         return jsonify({"ok": False, "message": "No version was sent."}), 400
@@ -5323,8 +4516,6 @@ def update_later():
 
 @app.route("/update/apply", methods=["POST"])
 def update_apply():
-    """Update the installed MedSearch to the version published on GitHub. Run
-    from source, MedSearch leaves its folder to whoever keeps it."""
     kind = _install_kind()
     if kind == "source":
         return jsonify({"ok": False,
@@ -5332,31 +4523,22 @@ def update_apply():
                                    "new version from github.com/H4lBarAd11/MedSearch."}), 200
     return _update_installed(kind)
 
-# ── Updates for the installers' MedSearch ────────────────────────────────────
-# The installed app has no git and no Python of its own to update: it replaces
-# itself with the next Release's installer. Nothing is replaced while it runs
-# (a running app reads its own files as it goes), so the Mac's new app is only
-# put in place once this one has quit, and Windows' Setup, which closes and
-# reopens MedSearch itself, is started as MedSearch leaves.
+# ── Updates for the installed app ────────────────────────────────────────────
+# A running app reads its own files, so it is replaced only after it quits.
 GITHUB_RELEASES = "https://github.com/H4lBarAd11/MedSearch/releases/download"
 
 class UpdateRefused(Exception):
     """Why an update cannot go ahead, in words for the user."""
 
 def _install_kind():
-    """"mac_app" or "windows_app" (the installers'), or "source" (run from the
-    code itself, which does not update itself)."""
     if getattr(sys, "frozen", False):
         return {"darwin": "mac_app", "win32": "windows_app"}.get(sys.platform, "source")
     return "source"
 
 def _windows_machine():
-    """"arm64" on a Windows PC with an ARM processor, else "x64". The PC's own
-    architecture, not this program's: an x64 MedSearch that Windows runs
-    under emulation on an ARM PC says "arm64", so its next update installs
-    the native ARM build."""
+    """The PC's own architecture: an emulated x64 build on an ARM PC gives "arm64"."""
     if sys.platform != "win32":
-        return "x64"            # asked only about Windows' installers (a Mac's is one for both)
+        return "x64"
     try:
         import ctypes
         k32 = ctypes.windll.kernel32
@@ -5368,21 +4550,15 @@ def _windows_machine():
     import platform
     return "arm64" if platform.machine().upper() in ("ARM64", "AARCH64") else "x64"
 
-# The ARM build draws its windows with .NET's Desktop Runtime, which Windows
-# doesn't come with (see _start_dotnet_on_arm); its Setup installs it. Any
-# version from this one up will do: the newest one installed is used.
+# The ARM build needs .NET's Desktop Runtime, which Windows doesn't come with.
 DOTNET_DESKTOP_MIN = 8
 
 def _dotnet_root():
-    """Where Windows keeps .NET for the PC's own processor. On an ARM PC an
-    x64 .NET goes into dotnet\\x64 beneath it, so this folder is the ARM one,
-    whichever MedSearch asks."""
+    """On an ARM PC an x64 .NET goes into dotnet\\x64 beneath it, so this is the ARM one."""
     base = os.environ.get("ProgramW6432") or os.environ.get("ProgramFiles") or r"C:\Program Files"
     return Path(base) / "dotnet"
 
 def _dotnet_desktop_runtimes():
-    """The .NET Desktop Runtimes installed there, DOTNET_DESKTOP_MIN or newer
-    and no previews, newest first: [(version tuple, folder name)]."""
     found = []
     try:
         for p in (_dotnet_root() / "shared" / "Microsoft.WindowsDesktop.App").iterdir():
@@ -5394,17 +4570,12 @@ def _dotnet_desktop_runtimes():
     return sorted(found, reverse=True)
 
 def _windows_setup_arch():
-    """The Setup an update installs: the ARM one on an ARM PC that has the
-    .NET Desktop Runtime, else the x64 one. Updates run Setup quietly, and
-    installing .NET would ask for an administrator in the middle of one; an
-    ARM PC without it goes on with the x64 build, which Windows emulates,
-    until the ARM Setup is run by hand (it installs .NET first)."""
+    """Without .NET an ARM PC stays on x64: a quiet Setup must not ask for an administrator."""
     if _windows_machine() == "arm64" and _dotnet_desktop_runtimes():
         return "arm64"
     return "x64"
 
-# Versions released without an ARM installer (2.6 and before): an ARM PC
-# takes their x64 one, which Windows runs under emulation.
+# Releases without an ARM installer: an ARM PC takes their x64 one.
 _NO_ARM64 = set()
 
 def _asset_name(version, system=None, machine=None):
@@ -5428,10 +4599,7 @@ def _head_ok(url):
         return None
 
 def _release_published(version):
-    """True once this version's installer for this system is on GitHub, False
-    while it is not, None when GitHub could not be asked. On an ARM PC a
-    release without an ARM installer counts by its x64 one, and is then
-    downloaded as that (_NO_ARM64)."""
+    """None when GitHub could not be asked."""
     found = _head_ok(_release_url(version))
     if found is False and _asset_name(version).endswith("-arm64.exe"):
         x64 = _head_ok(_release_url(version, machine="x64"))
@@ -5456,12 +4624,9 @@ def _download(url, dest):
         raise UpdateRefused("The update GitHub sent was empty.")
 
 def _this_bundle():
-    """The MedSearch.app this installed MedSearch runs from."""
     return Path(sys.executable).resolve().parents[2]
 
 def _stage_mac_app(dmg, folder, version):
-    """The .dmg's MedSearch.app, copied into `folder` as .MedSearch-update.app
-    and checked: MedSearch, this version, and its signature whole."""
     folder = Path(folder)
     staged = folder / ".MedSearch-update.app"
     with tempfile.TemporaryDirectory() as tmp:
@@ -5497,12 +4662,8 @@ def _stage_mac_app(dmg, folder, version):
     return staged
 
 def _swap_script(pid, staged, target):
-    """Once process `pid` has gone: `staged` becomes `target` (the old one kept
-    until the new one is in place, and put back if it could not be), then the
-    app at `target` opens. The exports live in the app (exports_folder): they
-    move in after the signature was checked without them, and if they can't,
-    the old app goes back with them. An old app still holding exports is never
-    deleted."""
+    """Keeps the old app until the new one is in place, and puts it back on failure.
+    Exports live in the app: an old one that still holds any is never deleted."""
     q = lambda p: shlex.quote(str(p))
     old = Path(target).parent / ".MedSearch-old.app"
     return (f"while kill -0 {pid} 2>/dev/null; do sleep 0.2; done; "
@@ -5526,12 +4687,10 @@ def _swap_script(pid, staged, target):
             f"open {q(target)}")
 
 def _setup_command(setup):
-    """Windows' Setup, quiet, reopening MedSearch when it is done (MedSearch.iss)."""
+    """/RELAUNCH=1 is MedSearch.iss's own switch."""
     return [str(setup), "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/RELAUNCH=1"]
 
 def _replace_and_exit(plan):
-    """Leave, and have what `plan` staged put in place: the Mac's new app swapped
-    in by a shell that waits for this process, or Windows' Setup started."""
     time.sleep(0.4)          # let the HTTP response reach the window
     try:
         if plan[0] == "mac":
@@ -5546,18 +4705,11 @@ def _replace_and_exit(plan):
         os._exit(0)
 
 # ── Uninstall ────────────────────────────────────────────────────────────────
-# Settings ▸ Uninstall MedSearch, in the installed app. The login item goes at
-# once; then MedSearch quits, and a helper that waits for it to be gone moves
-# to the Trash (Windows: the Recycle Bin) the app, the settings, history and
-# saved searches, the exports and the web data of its windows, and on Windows
-# runs the installer's own uninstaller, which removes the program. Waiting for
-# the quit means nothing written on the way out comes back afterwards. The API
-# keys and the library sign-ins are kept, for a later install.
+# Waits for the quit, so nothing written on the way out comes back.
+# API keys and library sign-ins are kept.
 
 def _uninstall_targets():
-    """What goes to the Trash or the Recycle Bin, the ones that exist. Never
-    the Downloads folder, and never the web data source runs share with every
-    other Python app."""
+    """Never the Downloads folder, nor the web data source runs share with other Python apps."""
     home = Path.home()
     paths = [CONFIG_DIR, home / "medsearch_exports"]
     if sys.platform == "darwin":
@@ -5569,22 +4721,19 @@ def _uninstall_targets():
                  lib / "Preferences" / f"{APP_ID}.plist"]
     return [p for p in paths if p.exists()]
 
-# macOS's own Move to Trash, from a script: no Finder, so no permission to
-# control it is asked for. Each path comes as an argument.
+# Without Finder, so no permission to control it is asked for.
 _TRASH_JS = ('function run(argv) { ObjC.import("Foundation"); '
              'var fm = $.NSFileManager.defaultManager; '
              'argv.forEach(function (p) { '
              'fm.trashItemAtURLResultingItemURLError($.NSURL.fileURLWithPath(p), null, null); }); }')
 
 def _mac_trash_script(pid, paths):
-    """Once process `pid` has gone (and its web views a second later), `paths` go to the Trash."""
+    """The extra second lets the web views go too."""
     q = shlex.quote
     return (f"while kill -0 {pid} 2>/dev/null; do sleep 0.2; done; sleep 1; "
             f"/usr/bin/osascript -l JavaScript -e {q(_TRASH_JS)} " + " ".join(q(str(p)) for p in paths))
 
 def _windows_uninstall_script(pid, paths, uninstaller):
-    """PowerShell: once process `pid` has gone, `paths` go to the Recycle Bin,
-    then Windows Setup's uninstaller removes the program, quietly."""
     ps = lambda p: "'" + str(p).replace("'", "''") + "'"
     items = ", ".join(ps(p) for p in paths)
     return ("Wait-Process -Id {pid} -ErrorAction SilentlyContinue; Start-Sleep -Seconds 1; "
@@ -5598,8 +4747,6 @@ def _windows_uninstall_script(pid, paths, uninstaller):
             ).format(pid=pid, items=items, exe=ps(uninstaller))
 
 def _uninstall_plan(kind):
-    """("mac", script) or ("windows", script) for this installed MedSearch.
-    Raises UpdateRefused, saying why, when it can't uninstall itself."""
     targets = _uninstall_targets()
     if kind == "mac_app":
         bundle = _this_bundle()
@@ -5650,6 +4797,7 @@ def uninstall():
     threading.Thread(target=_uninstall_and_exit, args=(plan,), daemon=True).start()
     return jsonify({"ok": True})
 
+# ── Applying an update ────────────────────────────────────────────────────────
 def _check_published(version):
     local = get_local_version()
     if version is None:
@@ -5660,7 +4808,6 @@ def _check_published(version):
     return local
 
 def _update_installed(kind):
-    """Update the installers' MedSearch to the published version, then restart."""
     version = _published_version()
     try:
         local = _check_published(version)
@@ -5691,9 +4838,8 @@ def _update_installed(kind):
     threading.Thread(target=_replace_and_exit, args=(plan,), daemon=True).start()
     return jsonify({"ok": True, "restarting": True, "new_version": version})
 
+# ── Starting up ───────────────────────────────────────────────────────────────
 def _tell_window_failed(text):
-    """The system's own error dialog: the one thing that still shows when
-    MedSearch's window can't."""
     if sys.platform == "win32":
         import ctypes
         ctypes.windll.user32.MessageBoxW(None, text, "MedSearch", 0x10 | 0x10000)   # MB_ICONERROR | MB_SETFOREGROUND
@@ -5703,13 +4849,9 @@ def _tell_window_failed(text):
                         "-e", "end run", text], timeout=600, check=False)
 
 def _window_failed(e):
-    """MedSearch's window could not be made (on Windows, the .NET part
-    pywebview draws it with would not load): say so and quit for good.
-    Before, the error went nowhere and the splash's and the menu's threads
-    kept MedSearch running with no window, unseen (a Windows on ARM build,
-    21 Oct)."""
+    """Exits hard: the splash and menu threads would keep MedSearch running with no window."""
     import traceback
-    traceback.print_exc()                       # into medsearch.log
+    traceback.print_exc()
     where = CONFIG_DIR / "medsearch.log"
     text = ("MedSearch couldn't open its window, so it has closed.\n\n"
             f"{type(e).__name__}: {str(e).splitlines()[0][:200] if str(e) else ''}\n\n"
@@ -5722,18 +4864,8 @@ def _window_failed(e):
     os._exit(1)
 
 def _start_dotnet_on_arm():
-    """On an ARM64 MedSearch for Windows, start .NET's Desktop Runtime before
-    the splash, the tray or pywebview import clr.
-
-    On an x64 PC pythonnet uses the .NET Framework that comes with Windows,
-    through clr-loader's ClrLoader.dll, which exists for x64 and x86 only.
-    Without it pywebview falls back to .NET (CoreCLR) but asks for its bare
-    runtime, which has no Windows Forms, and the window never opened (21 Oct).
-    Asked for the Desktop Runtime instead, .NET has them. It must be started
-    here, not left to pywebview: the splash and the tray import clr first.
-    pywebview from #1832 on (which the ARM build uses, release.yml) takes a
-    .NET already started as it is. Returns what is missing, in words for the
-    user, or None."""
+    """Must run before the splash, tray or pywebview import clr. Returns what is missing, or None.
+    clr-loader has no .NET Framework loader for ARM64, and pywebview's bare .NET lacks Windows Forms."""
     import platform
     if sys.platform != "win32" or platform.machine().upper() not in ("ARM64", "AARCH64"):
         return None
@@ -5755,9 +4887,7 @@ def _start_dotnet_on_arm():
     return None
 
 def _self_command(*args):
-    """The command that starts this MedSearch: the installers' app is its own
-    executable; run from source it is Python running app.py (on Windows through
-    pythonw.exe, which opens no console window)."""
+    """On Windows, pythonw.exe opens no console window."""
     if getattr(sys, "frozen", False):
         return [sys.executable, *args]
     exe = sys.executable
@@ -5767,15 +4897,12 @@ def _self_command(*args):
             exe = windowless
     return [exe, str(APP_DIR_PATH / "app.py"), *args]
 
-# Sources that must be released before any later source, so the Cochrane /
-# Guidelines / PubMed / NCBI Bookshelf labels win the dedup exactly as they did
-# when the sources ran one after another. A NICE guideline found by Guidelines
-# and by Bookshelf shows under Guidelines, which comes first.
+# ── Search, synthesis, citations ──────────────────────────────────────────────
+# Released before any later source, so their labels win the dedup.
 _PRIORITY_SOURCES = {"cochrane", "guidelines", "pubmed", "bookshelf"}
 
 @app.route("/search_stream", methods=["POST"])
 def search_stream():
-    """Streaming search — every source runs at once; results stream via SSE."""
     data    = _json_body()
     query   = (data.get("query") or "").strip()
     wanted  = data.get("sources") or []
@@ -5788,13 +4915,9 @@ def search_stream():
     strict  = data.get("strict", True) is not False
     sort    = data.get("sort") if data.get("sort") in ("relevance", "date") else "relevance"
     load_more = bool(data.get("load_more"))
-    # An author or an institution narrows the search; either alone, with the
-    # box empty, lists their papers.
     people  = people_filter(data.get("author"), data.get("institution"))
-    # The languages asked for, English first; none means any language.
     languages = language_filter(data.get("languages"))
-    # "Find more" must ask for the same search: compared as the window asked
-    # for it, not with the names OpenAlex adds, which may come and go.
+    # Without the names OpenAlex adds, which come and go.
     search_key = json.dumps([query, _saved_person(data.get("author"), "author"),
                              _saved_person(data.get("institution"), "institution"), languages],
                             sort_keys=True)
@@ -5803,8 +4926,6 @@ def search_stream():
         return Response(_sse(obj), mimetype="text/event-stream")
     if not query and not people:
         return one_event({"type": "error", "text": "Empty query"})
-    # A box holding only DOIs looks those papers up: each source by its DOI
-    # field, with no years, and Crossref for the ones no source returned.
     dois = dois_in_query(query)
     if len(dois) > MAX_DOIS:
         return one_event({"type": "error", "text": f"Look up at most {MAX_DOIS} DOIs at a time. "
@@ -5815,20 +4936,13 @@ def search_stream():
 
     selected = [src for src in SOURCES if src[0] in wanted or "all" in wanted]
 
-    # Fresh search resets the session; "load more" keeps existing results and
-    # asks each source for its OWN next batch. (The window used to send the
-    # total shown across all sources as every source's offset, so with three
-    # sources the second batch skipped results 11–30 of each.)
     if not load_more:
         SESSION["articles"] = []
-        # What the AI and the export are told was searched, filters included.
         SESSION["query"]    = describe_search(query, None if dois else people,
                                               None if dois else languages)
         SESSION["search_key"] = search_key
         SESSION["last_synthesis"] = ""
         SESSION["offsets"]  = {}
-        # The history holds what goes back in the box; a search by author or
-        # institution alone has nothing to put there.
         if query:
             if query in SESSION["history"]:
                 SESSION["history"].remove(query)
@@ -5838,8 +4952,8 @@ def search_stream():
     for key, *_ in selected:
         starts[key] = SESSION["offsets"].get(key, 0) if load_more else 0
         SESSION["offsets"][key] = starts[key] + max_r
-    registry = {}          # what Crossref said about the DOIs no source returned
-    language_notes = {}    # key → why its results are not narrowed to the languages
+    registry = {}
+    language_notes = {}
 
     def run_source(key, fn, takes_strict):
         if dois:
@@ -5873,7 +4987,7 @@ def search_stream():
             all_results = []
         ai_on = ai_active()
 
-        # Initial padding comment defeats buffering in some webviews.
+        # Padding defeats buffering in some webviews.
         yield ":" + (" " * 2048) + "\n\n"
         if dois:
             yield _sse({"type": "doi_lookup", "dois": dois})
@@ -5899,7 +5013,6 @@ def search_stream():
                 else:
                     pending[src_pool.submit(run_source, key, fn, takes_strict)] = ("src", key)
 
-            # MeSH hints only on a fresh search that includes a PubMed source
             if not load_more and not dois and query and any(k in _PRIORITY_SOURCES for k, *_ in selected):
                 pending[src_pool.submit(get_mesh, query)] = ("mesh",)
 
@@ -5918,8 +5031,7 @@ def search_stream():
                     fresh = []
                     for a in res:
                         if is_duplicate(seen, a):
-                            # Its own DOI and title count too, so a third copy
-                            # that matches only this one is caught as well.
+                            # Filed too, so a third copy that matches only this one is caught.
                             keys = [k for k in _dedup_keys(a) if not k.startswith(("bare:", "sub:"))]
                             listed = next(owner[k] for k in keys + [_work_keys(a)[1]] if k in owner)
                             file_under(a, listed)
@@ -5945,8 +5057,6 @@ def search_stream():
                                 pending[fut] = ("ol", a["_idx"])
 
             def ask_registry():
-                """Once every ticked source has answered a DOI search, the
-                DOIs none of them returned go to Crossref, as one more source."""
                 nonlocal asked_registry, total_sources
                 if not dois or asked_registry or len(released) < len(selected):
                     return
@@ -6051,9 +5161,6 @@ def citations(idx):
         return jsonify({"error":"no_doi",
                         "message":"This article has no DOI, so its citation graph can't be retrieved.",
                         "title": art.get("title","")}), 200
-    # The citing side is PubMed's, Scopus's and OpenAlex's lists (full records)
-    # merged with OpenCitations; OpenCitations DOIs none of them had are resolved through
-    # Crossref, capped as before, and all count toward the total.
     with concurrent.futures.ThreadPoolExecutor(max_workers=2) as ex:
         graph_f = ex.submit(get_citation_graph, doi, 12, 0)
         cb_f = ex.submit(cited_by, doi, enrich=False)
@@ -6076,8 +5183,7 @@ def citations(idx):
                             for r in reports]
     graph["source_title"] = art.get("title","")
     graph["source_year"]  = art.get("year","")
-    # Some services send their text HTML-escaped ("Anesthesia &amp; Analgesia");
-    # the page escapes once more, so it showed the entity (his phone, 20 Oct).
+    # Some services send HTML-escaped text, which the page would escape again.
     for key in ("references", "citations"):
         for item in graph.get(key) or []:
             if isinstance(item, dict):
@@ -6090,17 +5196,13 @@ def citations(idx):
 
 @app.route("/assistant/suggestions")
 def assistant_suggestions_route():
-    """Return suggested follow-up questions for the current search."""
     query    = SESSION.get("query","")
     articles = SESSION.get("articles",[])
     return jsonify({"suggestions": assistant_suggestions(query, articles)})
 
 @app.route("/assistant/chat", methods=["POST"])
 def assistant_chat_route():
-    """Streaming chat grounded in the current results.
-    Body: {messages: [{role, content}, ...]}"""
     messages = _json_body().get("messages") or []
-    # Basic validation/sanitation of the conversation
     clean = []
     for m in messages if isinstance(messages, list) else []:
         if not isinstance(m, dict):
@@ -6112,8 +5214,7 @@ def assistant_chat_route():
     if not clean or clean[-1]["role"] != "user":
         return _sse_response(iter([_sse({"type": "error", "text": "No question provided."}),
                                    _sse({"type": "done"})]))
-    # Keep only the last ~6 turns to bound the prompt size. The API requires
-    # the conversation to open with a user turn, so trim any leading reply.
+    # The API requires the conversation to open with a user turn.
     clean = clean[-6:]
     while clean and clean[0]["role"] != "user":
         clean.pop(0)
@@ -6121,8 +5222,8 @@ def assistant_chat_route():
     articles = SESSION.get("articles",[])
     return _sse_response(assistant_chat_stream(clean, query, articles))
 
+# ── PDFs ──────────────────────────────────────────────────────────────────────
 def _is_scihub_url(url):
-    """True if the URL points at a known Sci-Hub mirror."""
     mirrors = CONFIG.get("scihub_mirrors") or DEFAULTS["scihub_mirrors"]
     hosts = []
     for m in mirrors:
@@ -6135,7 +5236,6 @@ def _is_scihub_url(url):
     return any(h == host or h.endswith("." + host) for host in hosts if host)
 
 def _abs_url(href, page_url):
-    """Resolve a possibly-relative/protocol-relative href against page_url."""
     if not href:
         return None
     href = href.strip().split("#")[0]
@@ -6152,13 +5252,7 @@ def _abs_url(href, page_url):
     return href
 
 def _extract_pdf_url_from_landing(html_text, page_url):
-    """
-    Many publisher/repository 'open access' links point at an HTML landing page
-    rather than a direct PDF. Most academic pages advertise the real PDF via a
-    <meta name="citation_pdf_url"> tag (Google Scholar convention); some embed it
-    in <iframe>/<embed> or link it with a .pdf href. Return the best PDF URL or None.
-    """
-    # 1. citation_pdf_url meta tag — the most reliable signal across publishers
+    """Landing pages name the PDF in Google Scholar's citation_pdf_url tag."""
     m = re.search(
         r'<meta[^>]+name=["\']citation_pdf_url["\'][^>]+content=["\']([^"\']+)["\']',
         html_text, flags=re.IGNORECASE)
@@ -6170,7 +5264,6 @@ def _extract_pdf_url_from_landing(html_text, page_url):
         u = _abs_url(m.group(1), page_url)
         if u:
             return u
-    # 2. iframe/embed/href pointing at something PDF-ish
     candidates = []
     for pat in [
         r'<iframe[^>]+src\s*=\s*["\']([^"\']+)["\']',
@@ -6185,14 +5278,7 @@ def _extract_pdf_url_from_landing(html_text, page_url):
     return None
 
 def _extract_scihub_pdf_url(html_text, page_url):
-    """
-    Sci-Hub returns an HTML page with the actual PDF embedded in an <iframe>,
-    <embed>, or a download button. Parse out that real PDF URL and return it
-    absolute, or None if not found.
-    """
     candidates = []
-    # Common Sci-Hub patterns: <iframe src="..."> / <embed src="..."> /
-    # onclick="location.href='...'" download button.
     for pat in [
         r'<iframe[^>]+src\s*=\s*["\']([^"\']+)["\']',
         r'<embed[^>]+src\s*=\s*["\']([^"\']+)["\']',
@@ -6208,7 +5294,6 @@ def _extract_scihub_pdf_url(html_text, page_url):
         low = u.lower()
         if ".pdf" in low or "/pdf" in low or "downloads" in low:
             return u
-    # Fallback: if exactly one iframe/embed was found, use it even without .pdf
     if candidates:
         return _abs_url(candidates[0], page_url)
     return None
@@ -6229,9 +5314,7 @@ _BROWSER_HEADERS = {
 }
 
 def _is_private_host(host):
-    """True for loopback / LAN / link-local hosts. The PDF proxy fetches URLs
-    taken from third-party pages, which must never reach into this machine or
-    the hospital network."""
+    """The PDF proxy fetches URLs from third-party pages, which must never reach this machine or its network."""
     import ipaddress, socket
     if not host:
         return True
@@ -6250,12 +5333,6 @@ def _is_private_host(host):
     return False
 
 def _fetch_url_bytes(url, timeout=30, referer=None):
-    """
-    Fetch a URL with browser-like headers; return (data_bytes, content_type).
-    Handles gzip/deflate and follows redirects (urllib does this, but we add a
-    Referer of the page's own origin which some publishers require).
-    Raises urllib.error.HTTPError on 4xx/5xx so callers can react (e.g. 403).
-    """
     import gzip, zlib
     if _is_private_host(urllib.parse.urlparse(url).hostname):
         raise urllib.error.URLError("refusing to fetch a local-network address")
@@ -6283,18 +5360,12 @@ def _fetch_url_bytes(url, timeout=30, referer=None):
     return raw, ctype
 
 def _scihub_urls_for(url):
-    """
-    Given a primary access URL that's failing, find the Sci-Hub mirror URLs for
-    the SAME article (matched via the session by access_link), so we can fall
-    through to Sci-Hub automatically. Returns a list (possibly empty).
-    """
     for a in SESSION.get("articles", []):
         if a.get("access_link") == url:
             return list(a.get("scihub") or [])
     return []
 
 def _mirror_base(url):
-    """The scheme and host of a mirror URL, e.g. https://sci-hub.ru/10.x → https://sci-hub.ru"""
     try:
         p = urllib.parse.urlsplit(url)
         return f"{p.scheme}://{p.netloc}" if p.scheme and p.netloc else ""
@@ -6303,12 +5374,7 @@ def _mirror_base(url):
 
 
 def _promote_mirror(base):
-    """Put the mirror that just worked at the head of the list, and remember it.
-
-    Mirrors go down and stay down (sci-hub.se was blocked in January and the
-    order had to be corrected by hand). This reorders from what actually
-    happened — the fetch the user asked for — so nothing extra is requested,
-    and the next article starts with the mirror that answered last time."""
+    """Uses only the fetch the user asked for, so nothing extra is requested."""
     if not base:
         return
     mirrors = list(CONFIG.get("scihub_mirrors") or DEFAULTS["scihub_mirrors"])
@@ -6323,10 +5389,6 @@ def _promote_mirror(base):
 
 
 def _try_scihub_chain(mirrors):
-    """
-    Try each Sci-Hub mirror in turn: fetch the page, extract the embedded PDF,
-    fetch that, and return (pdf_bytes, ctype) on the first success, else None.
-    """
     for m in mirrors:
         try:
             data, ctype = _fetch_url_bytes(m)
@@ -6341,22 +5403,14 @@ def _try_scihub_chain(mirrors):
                     _promote_mirror(_mirror_base(m))
                     return pdata, pctype
         except Exception:
-            continue   # try the next mirror
+            continue
     return None
 
-# THE VIEWER'S SAVE PUT THE PDF IN PLACE OF MEDSEARCH (seen 26 Sep). It was a
-# download link to the bytes in the page, and pywebview turns such a link into
-# a download only when its downloads are switched on, so WebKit showed the PDF
-# in the MedSearch window instead; closing the window then only hid it, and
-# quitting was the way back. The page now hands the bytes here, and they are
-# saved to Downloads as an article window's files are: named after the
-# article, never replacing a file (his choice).
+# WebKit would show a download link's PDF in the main window, so the page posts the bytes.
 DOWNLOADS_DIR = _documents_dir("Downloads")
 
 @app.route("/save_pdf", methods=["POST"])
 def save_pdf():
-    """Save the PDF in the request's body to Downloads as `name`; answers the
-    name it was saved under."""
     data = request.get_data(cache=False)
     if data[:len(article_windows.PDF_MAGIC)] != article_windows.PDF_MAGIC:
         return jsonify({"error": "What the viewer holds is not a PDF, so it was not saved."}), 400
@@ -6369,13 +5423,13 @@ def save_pdf():
         while True:
             path = article_windows.free_path(folder, name)
             try:
-                with open(path, "xb") as fh:      # a name taken meanwhile is skipped
+                with open(path, "xb") as fh:  # never replaces a file
                     fh.write(data)
                 return path
             except FileExistsError:
                 continue
     try:
-        if sys.platform == "ios":                 # the picked folder, as exports
+        if sys.platform == "ios":
             with exports_folder() as folder:
                 path = write_into(folder)
         else:
@@ -6388,23 +5442,11 @@ def save_pdf():
 
 @app.route("/pdf_proxy")
 def pdf_proxy():
-    """
-    Fetch a PDF server-side and stream it to the client. Bypasses
-    X-Frame-Options / CORS that block embedding external PDFs in an iframe.
-    Only proxies links the app already surfaced (not an open relay).
-
-    For Sci-Hub URLs, which return an HTML viewer page rather than a direct
-    PDF, we parse out the embedded PDF URL and fetch that instead.
-    """
+    """Server-side, as X-Frame-Options and CORS block embedding. Only known links: never an open relay."""
     url = request.args.get("url","").strip()
     if not url or not url.lower().startswith(("http://","https://")):
         return jsonify({"error":"Invalid URL"}), 400
 
-    # Light safety: only proxy if this URL relates to the current session's
-    # known access links (prevents the proxy being used as an open relay).
-    # We also accept institutional-proxy *variants* of those known URLs, since
-    # the DOI button may rewrite the host (ezp.biblio.unitn.it) or wrap it as
-    # ?url=<encoded>. We match by checking whether a known DOI/host appears.
     known = set()
     known_dois = set()
     for a in SESSION.get("articles", []):
@@ -6412,11 +5454,8 @@ def pdf_proxy():
         for m in (a.get("scihub") or []): known.add(m)
         if a.get("doi"): known_dois.add(str(a["doi"]).lower())
 
-    # Hosts of the user's configured library proxies. A URL on one of them
-    # (EZProxy rewrites doi.org → doi-org.ezp.biblio.unitn.it) is allowed only
-    # when it carries a DOI or link from the current results. The old check
-    # accepted ANY URL that merely contained a known DOI somewhere, including
-    # one pointing at this machine.
+    # A library-proxy URL must also carry a DOI or link from the current results;
+    # containing one is not enough, as any URL could, even one pointing at this machine.
     proxy_hosts = set()
     for p in CONFIG.get("institution_proxies") or []:
         h = urllib.parse.urlparse((p or {}).get("url") or "").hostname
@@ -6441,8 +5480,7 @@ def pdf_proxy():
         data = ctype = None
         is_pdf = False
 
-        # ── Attempt 0: a PMC link, from NCBI's open-access dataset ─────────
-        #    PMC itself only ever returns its proof-of-work page to a program.
+        # PMC gives programs only its proof-of-work page, so use NCBI's open-access dataset.
         pmcid = _pmc_id_of(url)
         if pmcid:
             try:
@@ -6452,19 +5490,17 @@ def pdf_proxy():
                     if got[:5] == b"%PDF-":
                         data, ctype, is_pdf = got, "application/pdf", True
             except Exception:
-                pass                          # not in the dataset: the old path below
+                pass
 
-        # ── Attempt 1: the requested URL directly ──────────────────────────
         if not is_pdf:
             try:
                 data, ctype = _fetch_url_bytes(url)
                 is_pdf = ("pdf" in ctype) or data[:5] == b"%PDF-"
             except urllib.error.HTTPError as e:
-                primary_error = e.code            # e.g. 403 from a publisher
+                primary_error = e.code
             except Exception:
                 primary_error = "fetch"
 
-        # ── If it's a Sci-Hub URL serving HTML, extract the embedded PDF ────
         if data is not None and not is_pdf and _is_scihub_url(url):
             html_text = data.decode("utf-8", errors="replace")
             pdf_url = _extract_scihub_pdf_url(html_text, url)
@@ -6475,7 +5511,6 @@ def pdf_proxy():
                 except Exception:
                     pass
 
-        # ── If it's a publisher landing page (HTML), look for the real PDF ──
         elif data is not None and not is_pdf and "html" in (ctype or ""):
             html_text = data.decode("utf-8", errors="replace")
             pdf_url = _extract_pdf_url_from_landing(html_text, url)
@@ -6486,9 +5521,6 @@ def pdf_proxy():
                 except Exception:
                     pass
 
-        # ── Fallthrough: primary route failed (403/paywall/no-PDF). If this
-        #    article has Sci-Hub mirrors, try them automatically before giving
-        #    up — Sci-Hub serves the PDF directly and isn't IP/paywall-gated. ─
         if not is_pdf and not _is_scihub_url(url):
             mirrors = _scihub_urls_for(url)
             if mirrors:
@@ -6497,14 +5529,12 @@ def pdf_proxy():
                     data, ctype = got
                     is_pdf = True
 
-        # ── Success ────────────────────────────────────────────────────────
         if is_pdf and data:
             resp = Response(data, mimetype="application/pdf")
             resp.headers["Content-Disposition"] = "inline; filename=article.pdf"
             resp.headers["Cache-Control"] = "private, max-age=600"
             return resp
 
-        # ── Honest, specific failure messages ──────────────────────────────
         if _is_scihub_url(url):
             return jsonify({"error":"scihub_no_pdf",
                             "message":"Sci-Hub doesn't have a readable PDF for this article "
@@ -6525,9 +5555,8 @@ def pdf_proxy():
         return jsonify({"error":"fetch_failed",
                         "message":f"Couldn't fetch the PDF: {e}"}), 502
 
+# ── Export ────────────────────────────────────────────────────────────────────
 def _selected_articles(data):
-    """The articles to export: the ones the window lists in `indices` (what
-    the result filters leave visible), or every result when none are given."""
     articles = SESSION.get("articles", [])
     idx = data.get("indices")
     if not isinstance(idx, list):
@@ -6563,8 +5592,7 @@ def export():
 
 @app.route("/exports/show", methods=["POST"])
 def show_exports():
-    """The exports folder in Finder (or Explorer): inside MedSearch.app it is
-    not a place Finder offers on its own."""
+    """Inside MedSearch.app, the folder is not one Finder offers."""
     try:
         with exports_folder() as folder:
             target = str(folder)
@@ -6581,8 +5609,6 @@ def show_exports():
 
 @app.route("/export/zotero/check")
 def export_zotero_check():
-    """Tell the frontend how Zotero can be reached right now: the desktop
-    app's connector, the web API with a key, or neither."""
     if sys.platform != "ios" and zotero_ping():
         return jsonify({"available": True, "via": "app"})
     if _zotero_key():
@@ -6598,7 +5624,6 @@ def export_zotero():
 
 @app.route("/export/zotero/single", methods=["POST"])
 def export_zotero_single():
-    """Send one article (by its session index) straight to Zotero."""
     data = _json_body()
     try:
         idx = int(data.get("idx", -1))
@@ -6610,21 +5635,13 @@ def export_zotero_single():
     return jsonify(zotero_send([articles[idx]]))
 
 # ── Open at login ────────────────────────────────────────────────────────────
-# macOS: a LaunchAgent that starts MedSearch in the menu bar, window hidden.
-# Launched through the installed MedSearch.app whenever there is one, also when
-# a copy run from source turns it on: a Python started at login is Python to
-# macOS, by name and icon in the Dock and in the menu bar's permissions. Only
-# with no app installed does it start this folder. A LaunchAgent works on
-# every macOS the app supports; the newer login-item API needs macOS 13.
-# Windows: under the user's Run key, which starts it by the clock and lists it
-# in Task Manager's Startup apps; no administrator needed. There too it is the
-# installed MedSearch.exe whenever there is one, not a Python run from source.
+# Starts the installed app even from a source copy: a Python login item shows as Python.
+# A LaunchAgent, as the newer login-item API needs macOS 13.
 _LOGIN_LABEL = "com.halbarad.medsearch"
 _LOGIN_AGENT = Path.home() / "Library" / "LaunchAgents" / f"{_LOGIN_LABEL}.plist"
 _RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
 _RUN_VALUE = "MedSearch"
-# Windows Setup's record of where it installed MedSearch: its uninstall entry,
-# named after the AppId in packaging/MedSearch.iss.
+# Written by Windows Setup, named after the AppId in packaging/MedSearch.iss.
 _UNINSTALL_KEY = (r"Software\Microsoft\Windows\CurrentVersion\Uninstall"
                   r"\{517922D8-2BE5-492D-9FA3-42779BACA2AC}_is1")
 
@@ -6650,7 +5667,6 @@ def _run_key_set():
         return False
 
 def _installed_windows_exe():
-    """The installed MedSearch.exe, where Windows Setup says it put it, or None."""
     reg = _winreg()
     for root in (reg.HKEY_CURRENT_USER, getattr(reg, "HKEY_LOCAL_MACHINE", None)):
         if root is None:
@@ -6666,8 +5682,6 @@ def _installed_windows_exe():
     return None
 
 def _windows_login_command():
-    """What Open at login starts on Windows: the installed MedSearch.exe
-    whenever there is one, also for a copy run from source; else this copy."""
     if getattr(sys, "frozen", False):
         return _self_command("--background")
     exe = _installed_windows_exe()
@@ -6686,7 +5700,6 @@ def _set_run_key(on):
                 pass
 
 def _installed_mac_app():
-    """Whether macOS knows an installed MedSearch.app, wherever it is."""
     if sys.platform != "darwin":
         return False
     try:
@@ -6697,8 +5710,6 @@ def _installed_mac_app():
                                         Path.home() / "Applications" / "MedSearch.app"))
 
 def _login_command():
-    """What Open at login starts on a Mac: the installed app, through macOS's
-    own launcher, whenever there is one; else this copy."""
     if _app_bundle_id() or _installed_mac_app():
         return ["/usr/bin/open", "-b", APP_ID, "--args", "--background"]
     return _self_command("--background")
@@ -6713,12 +5724,7 @@ def _set_open_at_login(on):
     _write_login_agent(_login_command())
 
 def _repair_login_item():
-    """A login item that starts a copy run from source while MedSearch is
-    installed is pointed at the installed one: started at login, that copy is
-    Python to the system, by name and icon, and on a Mac its menu bar item
-    needs Python allowed there. Nothing else is changed: no item, an
-    unreadable one, one that already starts the installed MedSearch, or no
-    MedSearch installed."""
+    """Points an item that starts a source copy at the installed app; changes nothing else."""
     if sys.platform == "win32":
         exe = _installed_windows_exe()
         if not exe:
@@ -6744,8 +5750,7 @@ def _repair_login_item():
 
 def _write_login_agent(args):
     items = "".join(f"<string>{escape_xml(a)}</string>" for a in args)
-    # Only a copy started directly needs its folder; macOS's launcher needs
-    # none, and a folder since moved or deleted would stop it from starting.
+    # A WorkingDirectory moved or deleted would stop the launcher from starting.
     workdir = ("" if args[0] == "/usr/bin/open" else
                f'<key>WorkingDirectory</key><string>{escape_xml(str(APP_DIR_PATH))}</string>')
     _LOGIN_AGENT.parent.mkdir(parents=True, exist_ok=True)
@@ -6761,10 +5766,6 @@ def _write_login_agent(args):
         '</dict></plist>\n')
 
 # ── Library resources ────────────────────────────────────────────────────────
-# Platforms a library subscribes to that no other app can search (ClinicalKey,
-# AccessMedicine, UpToDate…). Each is the address of one search, with {q}
-# where the words go; the page opens it through the active library, in a
-# MedSearch window, as it does Google Scholar.
 LIBRARY_RESOURCES = [
     {"id": "clinicalkey", "name": "ClinicalKey",
      "url": "https://www.clinicalkey.com/#!/search/{q}"},
@@ -6776,7 +5777,6 @@ LIBRARY_RESOURCES = [
 _MAX_OWN_RESOURCES = 20
 
 def library_resources():
-    """The library resources as saved, read defensively: {"on": [ids], "own": [...]}."""
     saved = CONFIG.get("library_resources")
     saved = saved if isinstance(saved, dict) else {}
     ids = {r["id"] for r in LIBRARY_RESOURCES}
@@ -6785,14 +5785,10 @@ def library_resources():
                     and isinstance(r.get("name"), str) and isinstance(r.get("url"), str)]}
 
 def active_resources():
-    """The resources with a Search button, in the page's order: the ready-made
-    ones ticked, in their own order, then the user's own."""
     saved = library_resources()
     return [r for r in LIBRARY_RESOURCES if r["id"] in saved["on"]] + saved["own"]
 
 def _clean_library_resources(given):
-    """What Settings sent, checked. Raises ValueError, saying why, for one of
-    the user's own that is not a web address of a search with {q} in it."""
     if not isinstance(given, dict):
         raise ValueError("The library resources were not sent in a form MedSearch can read.")
     ids = [r["id"] for r in LIBRARY_RESOURCES]
@@ -6815,10 +5811,8 @@ def _clean_library_resources(given):
         raise ValueError(f"Keep at most {_MAX_OWN_RESOURCES} library resources of your own.")
     return {"on": on, "own": own}
 
+# ── Settings ──────────────────────────────────────────────────────────────────
 def _clean_libraries(given):
-    """The libraries Settings sends, as saved: {label, url, id?, openurl?,
-    remember_signin?} with a proxy address each. ValueError for a catalogue
-    address (OpenURL) that is not a web address, before anything is saved."""
     cleaned = []
     for p in given:
         if not isinstance(p, dict):
@@ -6828,19 +5822,17 @@ def _clean_libraries(given):
         if not url:
             continue
         entry = {"label": label, "url": url}
-        # Preserve the stable id for predefined institutions so the
-        # URL rehydrates into the right slot (UniTN/ASUIT/FBK) on load.
+        # The stable id puts a predefined institution back in its slot on load.
         if p.get("id"):
             entry["id"] = str(p["id"])
-        # The catalogue address for books. Empty is kept too: it hides a
-        # predefined library's built-in one.
+        # Empty is kept: it hides a predefined library's built-in address.
         if isinstance(p.get("openurl"), str):
             openurl = p["openurl"].strip()
             if openurl and (not re.match(r"https?://[^\s/]+\.[^\s]+$", openurl) or len(openurl) > 1000):
                 raise ValueError(f"{label}: the catalogue address for books must be a web "
                                  "address, beginning https://, with no spaces.")
             entry["openurl"] = openurl
-        # "Remember sign-in": only an explicit yes, never a default.
+        # Only an explicit yes, never a default.
         if p.get("remember_signin") is True:
             entry["remember_signin"] = True
         cleaned.append(entry)
@@ -6850,7 +5842,7 @@ def _clean_libraries(given):
 def settings():
     if request.method == "POST":
         data = _json_body()
-        # Checked before anything is saved: a refused one saves nothing.
+        # Checked before anything is saved.
         resources = libraries = local_url = None
         try:
             if "local_ai_url" in data:
@@ -6862,17 +5854,15 @@ def settings():
         except ValueError as e:
             return jsonify({"ok": False, "message": str(e)}), 400
         secret_fields = SECRET_KEYS + ("unpaywall_email",)
-        # A blank field means "keep what's saved" (the field shows a masked
-        # placeholder), so removing a key is an explicit request.
+        # Blank keeps what is saved, as the field shows a mask.
         for k in data.get("clear") or []:
             if k in secret_fields:
                 CONFIG[k] = ""
                 if k in SECRET_KEYS:
-                    secrets_store.delete(k)     # on purpose, so even an unread one goes
+                    secrets_store.delete(k)  # explicit, so even an unread one goes
         for k in secret_fields:
             if isinstance(data.get(k), str) and data[k].strip():
                 CONFIG[k] = data[k].strip()
-        # Institutional proxies: list of {label, url, ...}; active index.
         libraries_before = list(CONFIG.get("institution_proxies") or [])
         if libraries is not None:
             CONFIG["institution_proxies"] = libraries
@@ -6891,27 +5881,23 @@ def settings():
                 CONFIG["ai_provider"] = p
         if local_url is not None:
             CONFIG["local_ai_url"] = local_url
-        if isinstance(data.get("local_ai_model"), str):      # none chosen is a choice too
+        if isinstance(data.get("local_ai_model"), str):  # none chosen is a choice too
             CONFIG["local_ai_model"] = data["local_ai_model"].strip()[:200]
         for k in ("openrouter_model_main", "openrouter_model_fast"):
             if isinstance(data.get(k), str) and data[k].strip():
                 CONFIG[k] = data[k].strip()
         if "active_proxy" in data:
             try:
-                # -1 is a valid value meaning "no library / don't proxy"
+                # -1 means no library.
                 CONFIG["active_proxy"] = int(data["active_proxy"])
             except Exception:
                 CONFIG["active_proxy"] = 0
         save_config(CONFIG)
-        # A library whose box was unticked, which was removed, or whose address
-        # now points elsewhere loses its saved sign-in.
+        # An unticked, removed or re-addressed library loses its saved sign-in.
         signins.forget_later(signins.dropped(libraries_before,
                                              CONFIG.get("institution_proxies") or []))
-        # The login item is a file outside the config, so it can fail on its
-        # own (a managed Mac may refuse ~/Library/LaunchAgents). The settings
-        # are already saved by then, so this is a WARNING, not a failure: the
-        # page must still finish saving, or its proxy list would drift from
-        # what is on disk.
+        # A managed Mac may refuse this. Only a warning: the page must finish saving,
+        # or its proxy list would differ from the one on disk.
         warning = None
         if "open_at_login" in data and _open_at_login_supported():
             try:
@@ -6919,10 +5905,7 @@ def settings():
             except Exception as e:
                 warning = f"Settings were saved, but opening at login couldn't be changed: {e}"
         return jsonify({"ok": True, "warning": warning} if warning else {"ok": True})
-    # Mask API keys (show only last 4 chars). The email isn't sensitive, so
-    # return it in full so the user can see and verify it. The AI provider and
-    # the model names are settings, not secrets, and the page needs them as
-    # they are.
+    # Keys are masked to their last 4 characters; those in `plain` are not secrets.
     safe = {}
     plain = ("unpaywall_email", "ai_provider", "openrouter_model_main",
              "openrouter_model_fast", "local_ai_url", "local_ai_model")
@@ -6935,7 +5918,6 @@ def settings():
             safe[k] = "*"*(len(v)-4) + v[-4:]
         else:
             safe[k] = "set" if v else ""
-    # Non-string settings the UI needs back in full
     safe["institution_proxies"] = CONFIG.get("institution_proxies", [])
     safe["library_resources"] = library_resources()
     safe["active_proxy"] = CONFIG.get("active_proxy", 0)
@@ -6947,6 +5929,7 @@ def settings():
     safe["open_at_login"] = _open_at_login_enabled()
     return jsonify(safe)
 
+# ── History ───────────────────────────────────────────────────────────────────
 @app.route("/history")
 def history():
     return jsonify(SESSION["history"][-20:])
@@ -6964,9 +5947,7 @@ def history_clear():
     _save_history()
     return jsonify({"ok": True})
 
-# ══════════════════════════════════════════════════════════════════════════════
-#  SAVED SEARCHES  (persisted to disk so they survive restarts)
-# ══════════════════════════════════════════════════════════════════════════════
+# ── Saved searches, people suggestions ──────────────────────────────────────
 
 SAVED_FILE = CONFIG_DIR / "saved_searches.json"
 
@@ -6987,13 +5968,11 @@ def write_saved(items):
 
 @app.template_global()
 def describe_saved(s):
-    """A saved search's line under its name: the words, and who or where."""
     return describe_search(s.get("query") or "", {k: s[k] for k in ("author", "institution")
                                                   if isinstance(s.get(k), dict) and s[k].get("name")})
 
 @app.route("/people/suggest")
 def people_suggest():
-    """OpenAlex's suggestions for an author or institution being typed."""
     kind = request.args.get("kind")
     q = (request.args.get("q") or "").strip()[:100]
     if kind not in ("author", "institution"):
@@ -7010,8 +5989,6 @@ def saved_list():
     return jsonify(load_saved())
 
 def _saved_person(given, kind):
-    """What a saved search keeps of an author or institution: the name and,
-    when picked from the suggestions, OpenAlex's ids and the ORCID."""
     if isinstance(given, str):
         given = {"name": given}
     if not isinstance(given, dict) or not _query_safe(given.get("name")):
@@ -7068,8 +6045,8 @@ def saved_delete(sid):
     write_saved(items)
     return jsonify({"ok": True, "saved": items})
 
+# ── Launch ────────────────────────────────────────────────────────────────────
 def _existing_instance():
-    """(port, token) of a MedSearch already running on this machine, or None."""
     ports = []
     try:
         ports.append(int((CONFIG_DIR / "server_port").read_text().strip()))
@@ -7095,10 +6072,7 @@ def _post_local(port, token, path, payload):
         return r.status == 200
 
 def _screen_fit(size, minimum, available, margin=24):
-    """A window no larger than the room there is: `available` is (width, height)
-    of the screen without the taskbar, in the window's own units, and a margin
-    is left around it. The minimum size gives way too, or it would hold the
-    window past the screen's edge."""
+    """In the window's own units. The minimum gives way too, or it would hold the window past the edge."""
     if not available:
         return size, minimum
     room = (max(int(available[0]) - margin, 1), max(int(available[1]) - margin, 1))
@@ -7106,11 +6080,7 @@ def _screen_fit(size, minimum, available, margin=24):
     return fitted, (min(minimum[0], fitted[0]), min(minimum[1], fitted[1]))
 
 def _work_area():
-    """Windows: (left, top, width, height) of the main screen's room without the
-    taskbar, in pywebview's logical pixels. None elsewhere: macOS keeps a new
-    window on its screen by itself, which Windows does not (seen on the build
-    machine, 30 Sep: the window opened wider than a 1024 px screen, its close
-    button off the edge)."""
+    """In pywebview's logical pixels. None outside Windows: macOS keeps windows on screen by itself."""
     if sys.platform != "win32":
         return None
     try:
@@ -7130,11 +6100,7 @@ def _work_area():
         return None
 
 def _window_size(size, minimum):
-    """(size, minimum size, where) a new window opens with: fitted to the
-    screen, and on Windows centred in it. pywebview asks Windows to centre it
-    only once the window exists, which Windows no longer heeds, so it opened
-    where Windows puts new windows (seen on the build machine, 30 Sep: at 88,
-    then 137 px, past the right edge). Where is None when the system decides."""
+    """Windows ignores pywebview's late centring, so it is done here; None leaves the place to the system."""
     area = _work_area()
     if not area:
         return size, minimum, None
@@ -7145,26 +6111,21 @@ def _window_size(size, minimum):
 if __name__ == "__main__":
     import socket, argparse
 
-    # Optional deep-link args: open the window straight on a search. e.g.  python3 app.py --query "glioma" --source guidelines
     _parser = argparse.ArgumentParser(add_help=False)
     _parser.add_argument("--query", default="")
     _parser.add_argument("--source", default="")
-    _parser.add_argument("--relaunch", action="store_true")   # restart after an update
-    # Opened at login: start in the menu bar with the window hidden.
+    _parser.add_argument("--relaunch", action="store_true")
     _parser.add_argument("--background", action="store_true")
     _args, _ = _parser.parse_known_args()
 
-    # Before anything else, so a copy that only hands over repairs it too.
+    # First, so a copy that only hands over repairs it too.
     try:
         _repair_login_item()
     except Exception:
         pass
 
-    # ONE WINDOW. A second double-click used to start a second server on a
-    # random port with a second window. Now it hands its request to the copy
-    # that is already running (bring it forward, or run the search there) and
-    # exits. After an update the old copy is still exiting, so a relaunch
-    # skips this check.
+    # A second launch hands over to the running copy. After an update the old copy
+    # is still exiting, so a relaunch skips this.
     if not _args.relaunch:
         _running = _existing_instance()
         if _running:
@@ -7173,13 +6134,10 @@ if __name__ == "__main__":
                 if _args.query.strip():
                     _post_local(_port, _token, "/queue_search",
                                 {"query": _args.query.strip(), "source": _args.source.strip()})
-                # A background launch (opened at login, while a copy is already
-                # running) must not pull that copy's window up: the point of
-                # --background is that nothing appears.
+                # A background launch must not bring the running copy's window up.
                 if not _args.background:
                     if os.name == "nt":
-                        # Windows lets only the app the user just started take
-                        # the front; this one passes that on to the running copy.
+                        # Windows lets only the app just started take the front; pass that on.
                         import ctypes
                         ctypes.windll.user32.AllowSetForegroundWindow(-1)   # ASFW_ANY
                     _post_local(_port, _token, "/focus", {})
@@ -7187,8 +6145,7 @@ if __name__ == "__main__":
                 pass
             sys.exit(0)
 
-    # Find a free port (in case 5050 is taken). A relaunch waits briefly for
-    # the previous copy to release 5050 rather than moving to a random port.
+    # A relaunch waits for the old copy to release its port.
     def free_port(preferred=5050, wait=0.0):
         deadline = time.time() + wait
         while True:
@@ -7204,7 +6161,6 @@ if __name__ == "__main__":
         s2.bind(("127.0.0.1", 0)); port = s2.getsockname()[1]; s2.close(); return port
 
     PORT = free_port(5050, wait=10.0 if _args.relaunch else 0.0)
-    # If launched with a query, point the window straight at the search.
     if _args.query.strip():
         _qs = urllib.parse.urlencode({"q": _args.query.strip(),
                                       "src": (_args.source or "").strip()})
@@ -7212,8 +6168,6 @@ if __name__ == "__main__":
     else:
         URL = f"http://127.0.0.1:{PORT}"
 
-    # Record the chosen port and this launch's token so a second launch can
-    # find this server and hand it its request. Best-effort.
     try:
         CONFIG_DIR.mkdir(parents=True, exist_ok=True)
         (CONFIG_DIR / "server_port").write_text(str(PORT))
@@ -7224,7 +6178,7 @@ if __name__ == "__main__":
     def run_server():
         app.run(host="127.0.0.1", port=PORT, debug=False, threaded=True, use_reloader=False)
 
-    # Windows on ARM: .NET's Desktop Runtime first, before anything imports clr.
+    # Before anything imports clr.
     try:
         _missing = _start_dotnet_on_arm()
     except Exception as e:
@@ -7234,15 +6188,10 @@ if __name__ == "__main__":
         _tell_window_failed(_missing)
         os._exit(1)
 
-    # Try to open a native window via pywebview; fall back to a browser tab.
     try:
-        import webview  # pywebview
+        import webview
 
-        # JS-callable API: lets the page open a real in-app browser window for
-        # any URL the server can't fetch directly (publisher pages, paywalled
-        # PDFs via the library proxy, JS-rendered viewers). This window is a
-        # full browser — it runs JavaScript and carries the user's login
-        # session/cookies, so institutional access and paywalls just work.
+        # A full browser window: it runs JavaScript and carries the user's sign-in.
         def _open_article_window(url, title=None):
             if not url or not str(url).lower().startswith(("http://", "https://")):
                 raise ValueError("bad url")
@@ -7257,7 +6206,6 @@ if __name__ == "__main__":
 
         class Api:
             def page_ready(self):
-                """The page has loaded: the splash may hand over to the window."""
                 if _SPLASH is not None:
                     _SPLASH.ready.set()
 
@@ -7271,26 +6219,8 @@ if __name__ == "__main__":
         api = Api()
 
         def _reload_when_the_page_dies():
-            """A window whose page process was ended loads its page again.
-
-            A BLANK WINDOW, SEEN 24 SEP (macOS 27.2). About a second after the
-            launcher stub of a git clone (how MedSearch ran up to 2.0) exited,
-            loginwindow ended the XPC helpers that app still had running ("still
-            has subordinate processes … scheduling its subordinates'
-            termination"), and WebKit's helpers counted as that app's. If they
-            already existed by then (a quick relaunch), the page's process was
-            gone before the first load finished. pywebview only puts the web
-            view in the window once a load finishes, so it never got a window,
-            and WebKit waits for it to be visible before reloading. The window
-            stayed blank while the server and the menu bar item ran on. Any
-            page process that dies the same way is answered the same way.
-
-            Answering the navigation delegate's "the content process ended" is
-            how WebKit expects a client to recover. A subclass of pywebview's
-            delegate, used for every window it builds, rather than a change to
-            its class; if pywebview ever answers this itself, its own stays.
-            At most three reloads a minute per window: a page that crashes on
-            load would otherwise reload forever."""
+            """macOS can end WebKit's helpers (as when a launcher stub exits), and pywebview then stays blank.
+            At most three reloads a minute: a page that crashes on load would reload forever."""
             if sys.platform != "darwin":
                 return
             import objc
@@ -7311,7 +6241,7 @@ if __name__ == "__main__":
                         return
                     now = time.time()
                     recent = [t for t in reloads.get(inst.uid, []) if now - t < 60]
-                    url = web.URL()                 # nil if the first load never got going
+                    url = web.URL()  # nil if the first load never started
                     if url is None and getattr(inst, "url", None):
                         url = NSURL.URLWithString_(BrowserView.quote(inst.url))
                     if url is None or len(recent) >= 3:
@@ -7326,10 +6256,9 @@ if __name__ == "__main__":
 
         try:
             _reload_when_the_page_dies()
-        except Exception as e:                      # the window still opens without it
+        except Exception as e:
             print(f"  (page reload on a crash unavailable: {e})")
-        # Library sign-ins kept in the Keychain and filled in (signins.py). After
-        # the reload fix, whose delegate it builds on.
+        # After the reload fix, whose delegate it builds on.
         _signin_page = _signin_message = None
         try:
             if sys.platform == "darwin":
@@ -7337,25 +6266,19 @@ if __name__ == "__main__":
             elif sys.platform == "win32":
                 _signin_page, _signin_message = signins.install_windows(
                     lambda: CONFIG.get("institution_proxies") or [])
-        except Exception as e:                      # the windows still open without it
+        except Exception as e:
             print(f"  (library sign-ins unavailable: {e})")
-        # An article window's new tabs and files stay in MedSearch, with its
-        # sign-in (article_windows.py). Not the main window's own links.
         try:
             if sys.platform == "darwin":
                 article_windows.install(lambda w: w is not _MAIN_WINDOW, on_page=_signin_page)
             elif sys.platform == "win32":
                 article_windows.install_windows(lambda w: w is not _MAIN_WINDOW,
                                                 on_page=_signin_page, on_message=_signin_message)
-            # The file of the temporary PDF-button log (1.22 to 1.24) goes too.
             (CONFIG_DIR / "articles.log").unlink(missing_ok=True)
-        except Exception as e:                      # the windows still open without it
+        except Exception as e:
             print(f"  (article window tabs and downloads unavailable: {e})")
 
-        # Settings › Appearance for the Mac's own windows, dialogs and splash:
-        # the app's NSAppearance (None follows the system). Set once here, on
-        # the main thread before anything is drawn, and again from the main
-        # thread whenever Settings changes it.
+        # None follows the system. Set on the main thread, before anything is drawn.
         if sys.platform == "darwin":
             def _mac_appearance(value):
                 from AppKit import NSApplication, NSAppearance
@@ -7373,9 +6296,7 @@ if __name__ == "__main__":
             except Exception as e:
                 print(f"  (appearance stays the system's: {e})")
 
-        # The splash (splash.py), for a launch that shows the window: not for one
-        # opened at login into the menu bar. The window then stays hidden until
-        # the splash hands over to it.
+        # The window stays hidden until the splash hands over.
         _SPLASH = None
         if sys.platform in ("darwin", "win32") and not _args.background:
             try:
@@ -7388,7 +6309,6 @@ if __name__ == "__main__":
             except Exception as e:
                 print(f"  (splash unavailable: {e})")
 
-        # Start Flask in a background thread
         t = threading.Thread(target=run_server, daemon=True)
         t.start()
         print(f"\n  🔬  MedSearch {LOCAL_VERSION}  —  native window on {URL}\n")
@@ -7405,7 +6325,7 @@ if __name__ == "__main__":
         if _SPLASH is not None:
             try:
                 _SPLASH.open()
-            except Exception as e:                  # the window is still shown, by hand_over
+            except Exception as e:
                 print(f"  (splash couldn't open: {e})")
             threading.Thread(target=_SPLASH.hand_over, args=(_MAIN_WINDOW,),
                              daemon=True).start()
@@ -7422,18 +6342,14 @@ if __name__ == "__main__":
             save_config(CONFIG)
 
         def _start_tray():
-            """The icon by the clock (Windows, tray.py), built on pywebview's GUI
-            thread once the main window exists."""
             try:
                 import tray
                 from System import Action
             except Exception as e:
                 print(f"  (tray icon unavailable: {e})")
                 return
-            # Up to 10 s for the window, and for Windows' own window behind
-            # it: Invoke refuses a form whose handle doesn't exist yet. The
-            # pywebview the ARM build uses (release.yml) sets `native` before
-            # that, and the icon failed (his VM, 22 Oct).
+            # Up to 10 s. Invoke refuses a form whose handle doesn't exist yet, and the
+            # ARM build's pywebview sets `native` before that.
             for _ in range(100):
                 native = getattr(_MAIN_WINDOW, "native", None)
                 if native is not None and native.IsHandleCreated:
@@ -7458,8 +6374,7 @@ if __name__ == "__main__":
                 print(f"  (tray icon failed: {e})")
 
         def _start_statusbar():
-            """The menu bar item (macOS). Runs in pywebview's start thread; the
-            item itself is built on the main thread once the window exists."""
+            """Runs in pywebview's start thread, so the item is built on the main one."""
             if sys.platform == "win32":
                 _start_tray()
                 return
@@ -7472,7 +6387,7 @@ if __name__ == "__main__":
             except Exception as e:
                 print(f"  (menu bar item unavailable: {e})")
                 return
-            for _ in range(100):                      # up to 10 s for the window
+            for _ in range(100):  # up to 10 s
                 if _MAIN_WINDOW.uid in BrowserView.instances:
                     break
                 time.sleep(0.1)
@@ -7491,16 +6406,11 @@ if __name__ == "__main__":
                 except Exception as e:
                     print(f"  (menu bar item failed: {e})")
             AppHelper.callAfter(_install)
-        # Persist the embedded browser's cookies and session so an institutional
-        # login carries across every article window AND survives app restarts —
-        # log in once, not for every paper. By default pywebview runs in private
-        # mode (no cookies saved), which is why each window asked to log in again.
-        # If this pywebview build doesn't support these options, fall back to a
-        # plain start so the app still launches (just without persisted login).
+        # pywebview's default private mode saves no cookies, so every article window would ask to
+        # sign in again. A build without these options raises TypeError.
         try:
             browser_data_dir = str(CONFIG_DIR / "browser_data")
             os.makedirs(browser_data_dir, exist_ok=True)
-            # Windows puts this on every window's title bar and taskbar button.
             icon = {"icon": str(RESOURCE_DIR / "icon.ico")} if sys.platform == "win32" else {}
             try:
                 webview.start(_start_statusbar, private_mode=False, storage_path=browser_data_dir,

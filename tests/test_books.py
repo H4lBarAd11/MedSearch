@@ -1,7 +1,3 @@
-"""Books: NCBI Bookshelf's books and chapters, which PubMed indexes as records
-of their own; which PubMed-based database asks for them; Open Library's books,
-read free, borrowed or found in a library; and books exported as books.
-Placeholder names only; nothing reaches the network."""
 import json
 import re
 import urllib.parse
@@ -51,7 +47,7 @@ PAPER = """<PubmedArticle><MedlineCitation><PMID>900003</PMID><Article>
 
 
 class Terms(list):
-    """The esearch terms asked, with what the fake answers."""
+    """The esearch terms asked."""
 
 
 def efetch(*records):
@@ -60,8 +56,6 @@ def efetch(*records):
 
 @pytest.fixture
 def pubmed(monkeypatch):
-    """A fake PubMed: esearch answers `ids[0]`, efetch `body[0]`; the esearch
-    terms asked are recorded."""
     terms, ids, body = Terms(), [[]], [efetch()]
 
     def esearch(url, *a, **k):
@@ -80,19 +74,18 @@ def records(*recs, ids=None):
     return A.pubmed_records(ids or found)
 
 
-# ── Reading a Bookshelf record ──────────────────────────────────────────────
+# ── Reading a Bookshelf record
 
 def test_a_bookshelf_chapter_is_read_as_a_chapter_of_its_book(monkeypatch):
     monkeypatch.setattr(A, "http_get", lambda *a, **k: (efetch(CHAPTER), 200))
     [a] = records(CHAPTER)
     assert a["title"] == "Low-Grade Gliomas"
-    assert a["journal"] == "Example Handbook"          # where a paper shows its journal
+    assert a["journal"] == "Example Handbook"
     assert (a["year"], a["pmid"], a["source"]) == ("2025", "900001", "PubMed")
     assert a["author_list"] == ["Doe, Jane", "Roe, Richard"]
     assert a["authors"] == "Doe, J.; Roe, R."
     assert a["abstract"] == "INTRODUCTION: First part. Second part."
     assert a["pub_types"] == ["Book", "Review"]
-    # Bookshelf's own copy is free to read.
     assert (a["access_kind"], a["access_link"]) == ("open", "https://www.ncbi.nlm.nih.gov/books/NBK900001/")
     assert a["book"] == {"kind": "chapter", "title": "Example Handbook",
                          "publisher": "Example Publishing", "place": "Example City",
@@ -105,10 +98,10 @@ def test_a_bookshelf_record_without_a_chapter_title_is_a_whole_book(monkeypatch)
     monkeypatch.setattr(A, "http_get", lambda *a, **k: (efetch(WHOLE_BOOK), 200))
     [a] = records(WHOLE_BOOK)
     assert a["title"] == "Back pain in adults: an example guideline"
-    assert a["journal"] == "Example Institute"         # a whole book shows its publisher
+    assert a["journal"] == "Example Institute"
     assert a["book"]["kind"] == "book"
     assert a["author_list"] == ["Doe, Jane"] and a["book"]["editors"] == []
-    assert a["book"]["isbn"] == ["9780306406157"]        # its ISBN-10 and -13 are one book
+    assert a["book"]["isbn"] == ["9780306406157"]
     assert a["doi"] == "10.9/report"
     assert a["pub_types"] == ["Book", "Guideline"]
 
@@ -134,7 +127,7 @@ def test_a_book_record_with_no_book_in_it_is_skipped(monkeypatch):
     assert [a["pmid"] for a in A.pubmed_records(["900009", "900003"])] == ["900003"]
 
 
-# ── Which database asks PubMed for the books ────────────────────────────────
+# ── Which database asks PubMed for the books
 
 def test_pubmed_leaves_the_books_to_bookshelf(pubmed):
     A.search_pubmed("glioma", 10, None, None)
@@ -156,8 +149,7 @@ def test_guidelines_and_cochrane_ask_for_books_and_papers_alike(pubmed):
 
 
 def test_the_subset_of_books_leaves_out_the_journals_bookshelf_hosts():
-    # Bookshelf hosts some journals, filed by PubMed in the same subset;
-    # those papers are in MEDLINE.
+    # This subset also holds journals Bookshelf hosts, whose papers are in MEDLINE.
     assert A.PUBMED_BOOKS == '("pubmed books"[sb] NOT medline[sb])'
 
 
@@ -168,12 +160,11 @@ def test_a_doi_search_asks_bookshelf_by_its_doi_field(pubmed):
     assert [a["pmid"] for a in arts] == ["900002"] and n == 1
 
 
-# ── Bookshelf as a database ─────────────────────────────────────────────────
+# ── Bookshelf as a database
 
 def test_bookshelf_is_a_database_released_with_the_pubmed_family():
     keys = [k for k, *_ in A.SOURCES]
     assert "bookshelf" in keys and "bookshelf" in A._PRIORITY_SOURCES
-    # Guidelines comes first, so a guideline both find is shown under Guidelines.
     assert keys.index("guidelines") < keys.index("bookshelf")
     assert dict((k, (label, fn)) for k, label, fn, _s in A.SOURCES)["bookshelf"] == \
         ("NCBI Bookshelf", A.search_bookshelf)
@@ -208,7 +199,7 @@ def test_a_guideline_found_by_guidelines_and_bookshelf_shows_once_under_guidelin
     assert [e["article"]["source"] for e in events if e["type"] == "article"] == ["Guidelines"]
 
 
-# ── Books exported as books ─────────────────────────────────────────────────
+# ── Books exported as books
 
 def _book_results(monkeypatch):
     monkeypatch.setattr(A, "http_get", lambda *a, **k: (efetch(CHAPTER, WHOLE_BOOK, PAPER), 200))
@@ -267,23 +258,21 @@ def test_zotero_gets_a_book_section_and_a_book(monkeypatch):
     assert chapter["url"] == "https://www.ncbi.nlm.nih.gov/books/NBK900001/"
     assert "publicationTitle" not in chapter
     assert book["itemType"] == "book" and book["ISBN"] == "9780306406157"
-    # Zotero keeps a DOI field on articles only: a book's goes in Extra.
+    # Zotero has a DOI field on articles only: a book's goes in Extra.
     assert "DOI" not in book and book["extra"] == "DOI: 10.9/report\nPMID: 900002"
     assert paper["itemType"] == "journalArticle" and paper["publicationTitle"] == "Example Journal"
     assert paper["extra"] == "PMID: 900003"
 
 
-# ── Open Library ────────────────────────────────────────────────────────────
+# ── Open Library
 
 def work(**kw):
-    """An Open Library search answer's work, with placeholder values."""
     return {"key": "/works/OL1W", "title": "Example Handbook", "author_name": ["Jane A. Doe"],
             "first_publish_year": 1990, **kw}
 
 
 @pytest.fixture
 def openlibrary(monkeypatch):
-    """A fake Open Library answering `docs[0]`; records the URLs and headers asked."""
     asked, docs = Terms(), [[]]
 
     def get(url, headers=None, **k):
@@ -316,7 +305,7 @@ def test_an_open_library_work_is_read_as_a_book():
 
 def test_an_isbn_and_a_publisher_are_kept_only_when_the_work_has_one_edition():
     one = A._openlibrary_article(work(isbn=["0306406152", "9780306406157"], publisher=["Example Press"]))
-    assert one["book"]["isbn"] == ["9780306406157"]           # the same book, 10 and 13 digits
+    assert one["book"]["isbn"] == ["9780306406157"]
     assert one["journal"] == one["book"]["publisher"] == "Example Press"
     many = A._openlibrary_article(work(isbn=["9780306406157", "9780962638459"],
                                        publisher=["Example Press", "Other Press"]))
@@ -366,8 +355,6 @@ def test_open_library_is_asked_with_years_order_page_and_author(ol):
     assert p["q"] == "(glioma) AND first_publish_year:[2000 TO *]"
     assert (p["author"], p["sort"], p["offset"], p["limit"]) == ("Jane Doe", "new", "20", "10")
     assert set(p["fields"].split(",")) >= {"ebook_access", "lending_edition_s", "lending_identifier_s", "isbn"}
-    # Open Library ranks by the name; a book by someone else is left out, and
-    # so is one outside the years.
     assert [a["book"]["openlibrary"] for a in arts] == ["https://openlibrary.org/works/OL1W"]
     assert total == 42
 
@@ -430,7 +417,7 @@ def test_an_open_library_book_is_exported_with_its_page_and_its_one_isbn(tmp_pat
         "book", "https://openlibrary.org/works/OL1W", "9780306406157")
 
 
-# ── Books with one title are not one book ───────────────────────────────────
+# ── Books with one title are not one book
 
 def book(title, first_author, year, **kw):
     return article(title=title, author_list=[first_author], year=year, pub_types=["Book"],
@@ -448,8 +435,8 @@ def shown(arts):
 
 def test_books_sharing_a_short_title_are_all_shown_but_one_book_twice_is_not():
     arts = [book("Glioma", "Doe, Jane", "2012"), book("Glioma", "Roe, Richard", "1991"),
-            book("Glioma", "Doe, J.", "2012"),               # the same book, listed again
-            book("Glioma", "Doe, Jane", "2016")]             # its next edition
+            book("Glioma", "Doe, J.", "2012"),
+            book("Glioma", "Doe, Jane", "2016")]
     assert shown(arts) == [("Glioma", "Doe, Jane", "2012"), ("Glioma", "Roe, Richard", "1991"),
                            ("Glioma", "Doe, Jane", "2016")]
 
@@ -472,7 +459,7 @@ def test_the_merged_list_tells_books_apart_the_same_way():
         ("Doe, Jane", ["Open Library", "Other"]), ("Roe, Richard", ["Open Library"])]
 
 
-# ── The books OpenAlex and Crossref return ──────────────────────────────────
+# ── The books OpenAlex and Crossref return
 
 def oa_work(type_, locations=(), **kw):
     return {"id": "https://openalex.org/W1", "display_name": "Example Handbook", "type": type_,
@@ -506,7 +493,6 @@ def test_a_book_is_free_only_with_a_link_to_a_pdf_of_it():
     assert A._openalex_article(oa_work("book", [LANDING_ONLY]))["access_kind"] is None
     a = A._openalex_article(oa_work("book", [LANDING_ONLY, WITH_PDF]))
     assert (a["access_kind"], a["access_link"]) == ("open", "https://repository.example.edu/book.pdf")
-    # A paper's openly licensed landing page still counts.
     paper = A._openalex_article(oa_work("article", [LANDING_ONLY]))
     assert paper["book"] is None and paper["pub_types"] == []
     assert (paper["access_kind"], paper["access_link"]) == ("open", "https://doi.org/10.9/another-book")
@@ -579,16 +565,15 @@ def test_crossref_types_of_book(type_, kind):
     assert ("Book" in a["pub_types"]) == bool(kind)
 
 
-# ── Google Books ────────────────────────────────────────────────────────────
+# ── Google Books
 
 def volume(viewability="NO_PAGES", **access):
-    """A Google Books volume, in the shape its API documents, placeholder values."""
     return {"volumeInfo": {"title": "Example Handbook", "subtitle": "Third edition",
                            "authors": ["Jane A. Doe", "Richard Roe"], "publisher": "Example Press",
                            "publishedDate": "2016-03-01", "description": "<p>A <b>handbook</b> &amp; more.</p>",
                            "industryIdentifiers": [{"type": "ISBN_10", "identifier": "0306406152"},
                                                    {"type": "ISBN_13", "identifier": "9780306406157"},
-                                                   # a Library of Congress number: ten digits, no ISBN
+                                                   # ten digits, but no ISBN
                                                    {"type": "OTHER", "identifier": "LCCN:2001012345"}],
                            "previewLink": "https://books.google.example/preview",
                            "infoLink": "https://books.google.example/info"},
@@ -598,7 +583,6 @@ def volume(viewability="NO_PAGES", **access):
 
 @pytest.fixture
 def google(monkeypatch):
-    """A fake Google Books answering `reply[0]`; records the URLs asked."""
     asked, reply = Terms(), [({"totalItems": 0, "items": []}, 200)]
 
     def get(url, *a, **k):
@@ -617,7 +601,7 @@ def test_a_google_books_volume_is_read_as_one_edition_of_a_book():
     assert (a["year"], a["journal"], a["source"], a["pub_types"]) == (
         "2016", "Example Press", "Google Books", ["Book"])
     assert a["abstract"] == "A handbook & more."
-    assert a["book"]["isbn"] == ["9780306406157"]           # its ISBN-10 and -13 are one book
+    assert a["book"]["isbn"] == ["9780306406157"]
     assert a["book"]["google"] == "https://books.google.example/info"
     assert (a["access_kind"], a["book"]["preview"]) == ("none", None)
 
@@ -641,7 +625,6 @@ def test_google_books_is_asked_with_its_key_page_order_and_author(google):
     assert google[0].startswith("https://www.googleapis.com/books/v1/volumes?")
     assert p == {"q": 'glioma inauthor:"Doe"', "maxResults": "40", "startIndex": "40",
                  "printType": "books", "orderBy": "newest", "key": "gb-key"}
-    # Another author's book and one outside the years are left out here.
     assert [a["year"] for a in arts] == ["2016"] and total == 77
 
 
@@ -731,14 +714,12 @@ def test_every_settings_field_the_page_reads_is_on_the_page():
     assert {i for i in ids if f'id="{i}"' not in html} == set()
 
 
-# ── Library resources: platforms searched in their own window ───────────────
+# ── Library resources: platforms searched in their own window
 
 def test_the_ready_made_library_resources_and_their_search_addresses():
     assert {r["id"]: r["url"] for r in A.LIBRARY_RESOURCES} == {
         "clinicalkey": "https://www.clinicalkey.com/#!/search/{q}",
-        # As Zotero's translator for McGraw Hill's Access sites knows it.
         "accessmedicine": "https://accessmedicine.mhmedical.com/SearchResults.aspx?q={q}",
-        # As UpToDate's own search box sends it.
         "uptodate": "https://www.uptodate.com/contents/search?search={q}&source=USER_INPUT"}
 
 
@@ -792,12 +773,11 @@ def test_the_page_arrives_with_the_search_buttons_drawn_as_the_page_draws_them(c
                       r'<use href="#i-external"/></svg> Search ([^<]+)</button>', drawn) == [
         ("0", "ClinicalKey"), ("1", "UpToDate"), ("2", "Example &lt;Platform&gt;")]
     js = (Path(A.__file__).parent / "static" / "js" / "app.js").read_text(encoding="utf-8")
-    # The same button as the page draws after a save.
     assert ('`<button class="select-all-btn scholar-btn" type="button" onclick="openLibraryResource(${i})">` +\n'
             "    `${ico('external')} Search ${escHtml(r.name)}</button>`") in js
 
 
-# ── The user's own library: its catalogue address for books ─────────────────
+# ── The user's own library: its catalogue address for books
 
 CATALOGUE = "https://find.example.edu/openurl?vid=X"
 
@@ -836,6 +816,5 @@ def test_the_library_editor_has_the_catalogue_field_the_page_reads():
     html = (Path(A.__file__).parent / "templates" / "index.html").read_text(encoding="utf-8")
     assert js.count("getElementById('proxyEditorOpenUrl')") == 2
     assert 'id="proxyEditorOpenUrl"' in html
-    # Settings' Save sends each library's address as openUrlToSave decides.
     save = js[js.index("async function saveSettings()"):]
     assert "...openUrlToSave(p),\n" in save[:save.index("payload.institution_proxies = cleanProxies;")]

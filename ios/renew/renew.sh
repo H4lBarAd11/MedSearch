@@ -2,13 +2,8 @@
 # MedSearch for iOS — the automatic renewal set up by ios/build-for-my-iphone.sh.
 # Copyright 2026 Riccardo Nevoso. Apache License 2.0.
 #
-# A free Apple ID's signing lasts seven days; then the app stops opening.
-# Run from ~/Library/LaunchAgents at login, 09:00 and 21:00, this does nothing
-# until less than RENEW_HOURS are left. Then it posts a notification, asks for
-# Touch ID, and builds and installs MedSearch again (build-for-my-iphone.sh
-# --renew), with the iPhone unlocked and on the Mac's Wi-Fi or plugged in.
-# Afterwards a notification says until when; when Xcode kept the old profile,
-# or the iPhone wasn't reachable, the next check tries again.
+# A free Apple ID's signing lasts seven days, then the app stops opening. Run from LaunchAgents
+# at login, 09:00 and 21:00; acts below RENEW_HOURS left, and the next check retries a failure.
 #
 #   renew.sh           the scheduled check
 #   renew.sh --now     renew now (asks for Touch ID)
@@ -23,7 +18,7 @@ LOG="$HOME/Library/Logs/medsearch-renew-iphone.log"
 export PATH="/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/usr/local/bin:$PATH"
 
 log() { echo "$(date '+%Y-%m-%d %H:%M:%S') $*" >> "$LOG"; }
-notify() {    # title, text
+notify() {
   /usr/bin/osascript - "$1" "$2" <<'OSA' >/dev/null 2>&1
 on run argv
   display notification (item 2 of argv) with title (item 1 of argv)
@@ -36,7 +31,7 @@ OSA
 . "$CONFIG"
 BUILDER="$SAVED_REPO/ios/build-for-my-iphone.sh"
 
-# The newest profile Xcode holds for the app, and when it runs out (epoch).
+# The newest profile's expiry (epoch).
 expiry() {
   local want="iOS Team Provisioning Profile: $SAVED_BUNDLE" best=0 f plist name exp e
   for f in "$PROFILES"/*.mobileprovision; do

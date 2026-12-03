@@ -1,16 +1,5 @@
-"""Where the iPhone app's exports and saved PDFs go: a folder the person picks
-once in Files, Downloads for him (his ask, 20 Oct: straight into Downloads,
-no subfolders).
-
-An app may write only inside its own container. A folder elsewhere (On My
-iPhone › Downloads, or iCloud Drive's) becomes writable when the person picks
-it in the system's folder picker; a security-scoped bookmark keeps that
-permission across launches. The bookmark lives beside the config
-(exports-folder.bookmark). The engine asks for the folder through
-app.EXPORTS_FOLDER, which this module sets: a `with` that opens the folder
-for the length of one export and closes it again, yielding None when no
-folder is picked or the one picked has gone (the page then asks again).
-"""
+"""Writes exports to a folder picked in Files, kept across launches by a security-scoped bookmark.
+iOS lets an app write outside its container only there."""
 
 from __future__ import annotations
 
@@ -33,8 +22,7 @@ def _bookmark_file(data_dir: Path) -> Path:
 
 
 def remember(url, data_dir: Path) -> bool:
-    """Keep the picked folder: a bookmark of `url`, made while the picker's
-    permission is open. True once it is on disk."""
+    """Call while the picker's permission is open. True once the bookmark is on disk."""
     started = bool(url.startAccessingSecurityScopedResource())
     try:
         data = url.bookmarkDataWithOptions_includingResourceValuesForKeys_relativeToURL_error_(
@@ -51,7 +39,7 @@ def remember(url, data_dir: Path) -> bool:
 
 
 def folder_name(data_dir: Path) -> str | None:
-    """The picked folder's name, for Settings; None when none is picked."""
+    """None when no folder is picked."""
     url = _resolve(data_dir)
     return str(url.lastPathComponent) if url is not None else None
 
@@ -69,7 +57,7 @@ def _resolve(data_dir: Path):
 
 
 def opener(data_dir: Path):
-    """What app.EXPORTS_FOLDER is set to."""
+    """What app.EXPORTS_FOLDER is set to; yields None when the folder is missing."""
     @contextmanager
     def open_folder():
         url = _resolve(data_dir)
@@ -86,9 +74,7 @@ def opener(data_dir: Path):
     return open_folder
 
 
-# The answer the open picker is awaited for (one picker at a time). Kept
-# here rather than on the delegate: rubicon's wrapper of an Objective-C
-# object is not a safe place for Python state.
+# Not on the delegate: rubicon's wrapper is not safe for Python state.
 _PENDING = {"callback": None}
 
 
@@ -99,13 +85,9 @@ def _answer(url):
 
 
 class FolderPickerDelegate(NSObject):
-    """The folder picker's answer, handed to the waiting callback."""
-
     @objc_method
     def documentPicker_didPickDocumentsAtURLs_(self, controller, urls) -> None:
-        # len(), not .count: rubicon wraps an NSArray as a Python list, whose
-        # count is list.count, a method — "method > int" lost every pick on
-        # his phone (21 Oct).
+        # len(), not .count: rubicon wraps NSArray as a list, whose count is a method.
         n = len(urls)
         print(f"MedSearch iOS: folder picker picked {n} item(s)")
         _answer(urls[0] if n else None)
@@ -117,8 +99,7 @@ class FolderPickerDelegate(NSObject):
 
 
 def folder_picker(delegate, callback):
-    """The system's picker for one folder; `callback` gets the folder's URL,
-    or None when the person cancels."""
+    """`callback` gets the folder's URL, or None on cancel."""
     _answer(None)                       # a picker left waiting is answered first
     _PENDING["callback"] = callback
     uti = load_library("UniformTypeIdentifiers")

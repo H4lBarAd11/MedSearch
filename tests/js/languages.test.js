@@ -1,5 +1,4 @@
-// Languages under Options: the first one added brings English, English comes
-// first, a chip beside the search bar while any is set, and each search sends them.
+// Languages under Options.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";

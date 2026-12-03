@@ -1,9 +1,7 @@
-// MedSearch — the page's behaviour (moved out of templates/index.html).
-// Server values come from window.MS, set in the template.
-// ── State ─────────────────────────────────────────────────────────────────
+// Server values come from window.MS (templates/index.html).
 let allArticles    = [];
 
-// ── Onboarding (bilingual welcome popup) ───────────────────────────────────
+// ── Onboarding ──
 const ONBOARD_CONTENT = {
   en: {
     welcome: 'Welcome to <span class="accent">MedSearch</span>',
@@ -83,11 +81,6 @@ const ONBOARD_CONTENT = {
 
 let _onboardLang = 'en';
 
-// WHERE THINGS ARE, AND WHAT A FINGER DOES, IN WORDS. The sources button sits
-// beside Search in a wide window, and above the bottom bar on a phone and
-// under the iOS app's own bars; a finger taps where a mouse clicks (his
-// phone, 20 Oct: "beside it" was untrue there). {name} in the text is
-// replaced at the moment it is shown.
 function sourcesAtBottom() {
   return document.documentElement.classList.contains('native-chrome') ||
          window.matchMedia('(max-width: 700px)').matches;
@@ -144,29 +137,21 @@ function openOnboarding() {
 }
 
 function closeOnboarding() {
-  // If "don't show again" is ticked, persist it server-side
   if (document.getElementById('onboardDismissChk').checked) {
     fetch('/onboarding/dismiss', {method: 'POST'});
   }
   closeOverlay('onboardOverlay');
 }
 
-// Show automatically on first launch (server decides via show_onboarding flag)
 const _onboardingShowing = MS.showOnboarding;
 if (_onboardingShowing) window.addEventListener('load', () => { openOnboarding(); });
 
-// ── Auto-update ────────────────────────────────────────────────────────────
-// Checked when MedSearch starts and each time its window comes back: it lives
-// on in the menu bar, so its start can be weeks ago. At most once a minute:
-// coming back to the window many times in a row needs one answer. "Later" puts the offer off
-// until the next day (the server keeps that); Settings ▸ Check for updates asks
-// at any time and always says what it found.
+// ── Auto-update ──
+// The app lives on in the menu bar, so its start can be weeks ago.
 let _updateOffered = null;     // the version the open popup offers
 let _lastUpdateCheck = 0;
 
-// What a check's answer calls for: 'offer', 'latest', 'unreachable', or null
-// for nothing. Asked from Settings, there is always an answer; by itself, the
-// window speaks only to offer an update that was not put off today.
+// 'offer', 'latest', 'unreachable', or null: unasked, it speaks only to offer an update.
 function updateVerdict(data, manual) {
   if (!data || !data.ok) return manual ? 'unreachable' : null;
   if (!data.update_available) return manual ? 'latest' : null;
@@ -187,9 +172,7 @@ function checkForUpdate(manual) {
     });
 }
 
-// Launch, and the window coming back. Never over another dialog or the PDF
-// viewer: the next time the window comes back will do. Before the page has loaded, the load
-// handler below decides, since the welcome dialog may be about to open.
+// Never over another dialog or the PDF viewer.
 function autoCheckForUpdate() {
   if (MS.onIOS) return;        // the App Store (or Xcode) updates the iOS app
   if (document.readyState !== 'complete') return;
@@ -198,7 +181,6 @@ function autoCheckForUpdate() {
   checkForUpdate(false);
 }
 
-// Settings ▸ Check for updates.
 function checkForUpdatesNow() {
   const btn = document.getElementById('updateCheckBtn');
   btn.disabled = true;
@@ -209,15 +191,13 @@ function checkForUpdatesNow() {
   });
 }
 
-// The popup is set up afresh each time: an update that failed earlier in this
-// session left its own title and buttons in it.
+// Set up afresh each time: a failed update leaves its own title and buttons.
 function showUpdateOffer(data) {
   const text = document.getElementById('updateText');
   const actions = document.getElementById('updateActions');
   document.getElementById('updateTitle').textContent = 'Update available';
   document.getElementById('updateProgress').style.display = 'none';
   actions.style.display = 'flex';
-  // What the new version changes, when it says so.
   const notes = (data.changes || []).length
     ? `<ul class="update-changes">${data.changes.map(c => `<li>${escHtml(c)}</li>`).join('')}</ul>`
     : '';
@@ -236,7 +216,6 @@ function showUpdateOffer(data) {
   openOverlay('updateOverlay');
 }
 
-// Closing the offer without updating, by Later or Escape, puts it off for the day.
 function closeUpdate() {
   if (_updateOffered) {
     fetch('/update/later', {
@@ -248,10 +227,7 @@ function closeUpdate() {
   closeOverlay('updateOverlay');
 }
 
-// A failed update keeps the offer, so closing its message puts it off for the
-// day as Later does, instead of it coming back each time the window does.
-// MedSearch is replaced and reopened by itself once the server answers: the
-// window then only says so, and goes.
+// A failed update keeps the offer, so closing its message puts it off for the day.
 function applyUpdate() {
   const offered = _updateOffered;
   _updateOffered = null;
@@ -271,7 +247,6 @@ function applyUpdate() {
         return;
       }
       if (data.ok) {
-        // Nothing to replace: this already is the published version.
         prog.style.display = 'none';
         title.textContent = 'Already up to date';
         text.innerHTML = escHtml(data.message || `You're on the latest version.`);
@@ -298,11 +273,8 @@ function applyUpdate() {
     });
 }
 
-// Run the update check on launch — but defer if onboarding is showing,
-// so we never stack two popups on a first-time user.
 window.addEventListener('load', () => {
   if (_onboardingShowing) {
-    // wait until they've closed onboarding, then check
     const iv = setInterval(() => {
       if (!document.getElementById('onboardOverlay').classList.contains('open')) {
         clearInterval(iv);
@@ -313,15 +285,11 @@ window.addEventListener('load', () => {
     autoCheckForUpdate();
   }
 });
-// And each time the window comes back: from the menu bar, the Dock, or another app.
 window.addEventListener('focus', autoCheckForUpdate);
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible') autoCheckForUpdate();
 });
 
-// Apply the initial AI on/off state to the UI (hides the dock's Assistant button if off)
-// Under the iOS app's native bars, the filter chips leave the hidden top bar
-// for a row of their own under the status line.
 function placeFilterChips() {
   if (!document.documentElement.classList.contains('native-chrome')) return;
   const host = document.getElementById('nativeFilterHost');
@@ -331,16 +299,12 @@ function placeFilterChips() {
     if (el && el.parentElement !== host) host.appendChild(el);
   });
   host.hidden = false;
-  // Each chip and its X is a pair of capsules, so the chips often take two
-  // or three rows: the results move down by however tall the rows are.
   if (window.ResizeObserver) new ResizeObserver(() => {
     document.documentElement.style.setProperty('--filter-chips-h', host.offsetHeight + 'px');
   }).observe(host);
 }
 window.addEventListener('load', () => { placeFilterChips(); const hint = document.querySelector('#emptyState .empty-sub'); if (hint) hint.textContent = emptyHint(); applyAIState(); renderProxyPicker(); loadGuidelineBodies(); maybeAutoSearch(); startPendingSearchPolling(); });
 
-// If launched with a search (/?q=...&src=...), pre-select the
-// requested source(s), fill the query, and run the search immediately.
 function maybeAutoSearch() {
   const q = MS.autoQuery;
   const src = MS.autoSource;
@@ -348,17 +312,13 @@ function maybeAutoSearch() {
   runSearchWithSource(q, src, 150);
 }
 
-// Fill the query, select the requested source(s), and run the search. Shared by
-// the initial deep-link (maybeAutoSearch), the second-launch handoff poller,
-// and the menu bar's quick search (statusbar.py, via evaluate_js).
+// Also called by the menu bar's quick search (statusbar.py, via evaluate_js).
 function runSearchWithSource(q, src, delay) {
   if (!q) return;
   const input = document.getElementById('searchInput');
   if (input) input.value = q;
   if (src) {
-    // A single source that needs a key it doesn't have is REFUSED, and says
-    // so, rather than silently becoming a PubMed search (it used to). "All
-    // sources" means all the usable ones, so it skips keyless ones quietly.
+    // One source without its key is refused out loud; "all" skips keyless ones quietly.
     const only = document.querySelector(`.db-item[data-db="${src}"]`);
     if (src !== 'all' && only && only.dataset.needsKey && !dbKeyPresent[only.dataset.needsKey]) {
       showApiKeyPrompt(only.dataset.needsKey);
@@ -379,23 +339,20 @@ function runSearchWithSource(q, src, delay) {
   setTimeout(() => { runSearch(); }, delay || 0);
 }
 
-// Poll for searches queued by a second launch, and run them in THIS window so
-// the search always happens inside the native app (no browser hop).
 function startPendingSearchPolling() {
   setInterval(async () => {
     try {
       const res = await fetch('/pending_search');
       const data = await res.json();
       if (data && data.pending && data.query) {
-        // Bring this window to the front, then run the search here.
         try { window.focus(); } catch(e) {}
         runSearchWithSource(data.query, data.source, 50);
       }
-    } catch(e) { /* server momentarily busy; ignore */ }
+    } catch(e) { }
   }, 1000);
 }
 
-// ── National guideline bodies ───────────────────────────────────────────────
+// ── National guideline bodies ──
 let guidelineBodies = [];
 async function loadGuidelineBodies() {
   const sel = document.getElementById('guidelineCountry');
@@ -407,7 +364,7 @@ async function loadGuidelineBodies() {
       `<option value="${b.code}" ${b.code === data.selected ? 'selected' : ''}>${escHtml(b.country)} — ${escHtml(shortBodyName(b.name))}</option>`
     ).join('');
     updateGuidelineHint();
-  } catch(e) { /* leave empty */ }
+  } catch(e) { }
   sel.onchange = () => {
     updateGuidelineHint();
     fetch('/guidelines/country', {method: 'POST', headers: {'Content-Type': 'application/json'},
@@ -415,9 +372,7 @@ async function loadGuidelineBodies() {
   };
 }
 
-// The body names are long; show a short tag in the dropdown
 function shortBodyName(name) {
-  // take the acronym before the em-dash if present
   const m = name.split('—')[0].trim();
   return m || name;
 }
@@ -455,13 +410,10 @@ async function openNationalGuidelines() {
 
 let synthesisOpen  = false;
 let searchRunning  = false;
-let lastSearchParams = null;   // for saving searches
-let sortMode = 'relevance';    // 'relevance' (default) or 'date'
+let lastSearchParams = null;
+let sortMode = 'relevance';
 
-// Predefined Trentino research institutions (always shown, in this order).
-// URLs are filled in by the user; UniTN's is known and pre-filled. openurl is
-// the library's own catalogue, asked about a book (see libraryOpenUrl): UniTN's
-// is its Primo discovery service; the others' aren't known.
+// URLs are the user's to fill in. openurl: the library's own catalogue (see libraryOpenUrl).
 const PREDEFINED_INSTITUTIONS = [
   {id: 'unitn', label: 'UniTN', url: 'https://ezp.biblio.unitn.it', predefined: true,
    openurl: 'https://strutture-provincia.primo.exlibrisgroup.com/discovery/openurl?institution=39SBT_INST&vid=39SBT_INST:39SBT_UNI_TN'},
@@ -469,12 +421,9 @@ const PREDEFINED_INSTITUTIONS = [
   {id: 'fbk',   label: 'FBK',   url: '', predefined: true, openurl: ''},
 ];
 
-// Saved proxies from config: a list of {id?, label, url, openurl?}. Custom ones have no id.
 let savedProxies = MS.institutionProxies;
 let activeProxy = MS.activeProxy;
 
-// Merge predefined institutions with saved data: predefined keep their slot
-// (taking a saved URL if the user set one), then any custom institutions follow.
 function buildInstitutions() {
   const byId = {};
   (savedProxies || []).forEach(p => { if (p.id) byId[p.id] = p; });
@@ -484,14 +433,12 @@ function buildInstitutions() {
       id: base.id,
       label: base.label,
       url: saved && saved.url != null ? saved.url : base.url,
-      // Saved only when changed from the built-in one, so a corrected
-      // built-in address reaches everyone who left it alone.
+      // Saved only when changed, so a corrected built-in address reaches everyone.
       openurl: saved && saved.openurl != null ? saved.openurl : base.openurl,
       predefined: true,
       remember: !!(saved && saved.remember_signin === true),
     };
   });
-  // Append custom (non-predefined) institutions
   (savedProxies || []).forEach(p => {
     if (!p.id) merged.push({id: null, label: p.label || 'Institution', url: p.url || '',
                             openurl: p.openurl || '',
@@ -500,9 +447,7 @@ function buildInstitutions() {
   return merged;
 }
 
-// The domain a library's sign-in is filled on, from its proxy address:
-// https://ezp.biblio.unitn.it → unitn.it. The same rule as signins.domain_of,
-// which is the one that decides; this one only says it in Settings.
+// Display only: signins.domain_of applies the same rule and decides.
 function signinDomain(url) {
   const shared = new Set(['ac', 'co', 'com', 'edu', 'gov', 'net', 'nhs', 'org']);
   let s = String(url || '').trim().toLowerCase();
@@ -518,45 +463,32 @@ function signinDomain(url) {
 
 let institutionProxies = buildInstitutions();
 
-// The library picked under Options, or null for No library.
 function activeLibrary() {
   if (activeProxy === -1) return null;
   return institutionProxies[activeProxy] || null;
 }
 
-// The currently-active proxy URL (or '' if none / disabled / unset)
 function currentProxyUrl() {
   if (activeProxy === -1) return '';
   const p = institutionProxies[activeProxy];
   return p && p.url ? p.url.trim() : '';
 }
 
-// Open a URL as a live web page INSIDE the PDF modal (same window/layout),
-// replacing the PDF canvas with an iframe. The iframe is a real browser
-// context — it runs JavaScript and carries the user's login cookies, so
-// Open a URL in a separate native browser window (PyWebView). This window runs
-// JavaScript and carries the user's login session/cookies, so paywalled/proxied
-// papers and JS-rendered publisher viewers load natively — no system browser,
-// and no X-Frame-Options issues (unlike an embedded iframe). Falls back to a
-// normal new tab when not running under PyWebView (browser-tab mode).
+// A native window has the user's sign-in and no X-Frame-Options limits, unlike an iframe.
 function openInAppBrowser(url, title) {
   if (!url) return;
-  // The PDF viewer is pointless once we hand off to the browser — close it.
   closePdf();
   try {
     if (window.pywebview && window.pywebview.api && window.pywebview.api.open_external) {
       window.pywebview.api.open_external(url, title || 'MedSearch — Article');
       return;
     }
-  } catch (e) { /* fall through to tab */ }
+  } catch (e) { }
   window.open(url, '_blank', 'noopener');
 }
 
-// ── Author and institution ─────────────────────────────────────────────────
-// A search can be narrowed to an author and to an institution (Options).
-// Picked from OpenAlex's suggestions, each is {name, hint, openalex, orcid};
-// typed and not picked, it is {name} alone and searched as written (his
-// choice, 2 Oct 2026). Each one in use shows as a chip in the top bar.
+// ── Author and institution ──
+// Picked: {name, hint, openalex, orcid}; typed: {name} alone, searched as written.
 const people = {author: null, institution: null};
 const PEOPLE_LABEL = {author: 'Author', institution: 'Institution'};
 const _suggested = {author: [], institution: []};
@@ -577,7 +509,6 @@ function clearPeople(kind) {
   hideSuggestions(kind);
 }
 
-// What one person or place is, for a chip's tooltip and a saved search's line.
 function personLine(kind, p) {
   return `${PEOPLE_LABEL[kind]}: ${p.name}` + (p.openalex ? (p.hint ? ` (${p.hint})` : '') : ' (as typed)');
 }
@@ -592,14 +523,11 @@ function renderPeopleChips() {
     </span>`).join('');
 }
 
-// ── Languages ─────────────────────────────────────────────────────────────
-// The languages searches are narrowed to, two-letter codes with English first,
-// kept for the next start. None means any language.
+// ── Languages ──
+// Two-letter codes, English first; none means any.
 let languages = MS.languages || [];
 const LANGUAGE_NAMES = Object.fromEntries(MS.languageNames || []);
 
-// The list after adding one: the first one added brings English with it, and
-// English always comes first.
 function languagesAfterAdding(list, code) {
   if (!code || list.includes(code)) return list;
   const out = list.length ? [...list, code] : ['en', code];
@@ -620,7 +548,6 @@ function setLanguages(list) {
 function addLanguage(code) { setLanguages(languagesAfterAdding(languages, code)); }
 function removeLanguage(code) { setLanguages(languages.filter(c => c !== code)); }
 
-// Options' chips and menu, and the chip beside the search bar while any is set.
 function renderLanguages() {
   const list = document.getElementById('languageList');
   const add = document.getElementById('languageAdd');
@@ -704,7 +631,6 @@ document.querySelectorAll('.people-input').forEach(input => {
   const kind = input.dataset.kind;
   input.addEventListener('input', () => {
     const text = input.value.trim();
-    // Typing changes what is searched: a picked name typed over is a typed one.
     people[kind] = text ? {name: text} : null;
     renderPeopleChips();
     clearTimeout(_suggestTimer[kind]);
@@ -735,25 +661,19 @@ document.querySelectorAll('.people-input').forEach(input => {
   input.addEventListener('blur', () => setTimeout(() => hideSuggestions(kind), 150));
 });
 
-// What runSearch sends, and a saved search keeps.
 function peopleForSearch() {
   return {author: people.author ? {...people.author} : null,
           institution: people.institution ? {...people.institution} : null};
 }
 
-// The search in words: what a saved search is called unless named.
 function describeSearch(params) {
   const said = ['author', 'institution'].filter(k => params[k]).map(k => `${k}: ${params[k].name}`);
   if (!said.length) return params.query || '';
   return params.query ? `${params.query} (${said.join('; ')})` : said.join('; ');
 }
 
-// Google Scholar's own results page for a search: Scholar has no API, so it
-// is opened, not asked. Years go in Scholar's own fields; anything else in
-// them (a half-typed year) is left out rather than sent. An author goes in
-// Scholar's author: operator, as Scholar writes names: "J Doe".
+// Scholar has no API, so its page is opened. Its author: operator wants "J Doe".
 function scholarAuthor(name) {
-  // Words that belong to the family name before it: "van Gogh", "de la Cruz".
   const particles = new Set(['van', 'von', 'der', 'den', 'de', 'del', 'della', 'dei', 'degli',
     'di', 'da', 'dos', 'das', 'do', 'du', 'le', 'la', 'ter', 'ten', 'bin', 'al', 'el']);
   name = String(name || '').replace(/"/g, ' ').replace(/\s+/g, ' ').trim();
@@ -766,7 +686,6 @@ function scholarAuthor(name) {
     while (i > 0 && particles.has(words[i - 1].toLowerCase())) i--;
     family = words.slice(i).join(' ');
     given = words.slice(0, i).join(' ');
-    // PubMed's way round: "Doe JA".
     if (words.length > 1 && /^(?:[A-Z]\.?){1,3}$/.test(words[words.length - 1])) {
       family = words.slice(0, -1).join(' ');
       given = words[words.length - 1];
@@ -798,15 +717,11 @@ function openGoogleScholar() {
                               document.getElementById('yearTo').value, author), 'Google Scholar');
 }
 
-// ── Library resources ─────────────────────────────────────────────────────
-// Platforms a library subscribes to that no other app can search: ClinicalKey,
-// UpToDate… Each is the address of one search with {q} where the words go,
-// opened through the active library in a MedSearch window, as Scholar is.
+// ── Library resources ──
+// Search addresses with {q} for the words, opened through the active library.
 let libraryResources = MS.libraryResources || {on: [], own: []};
-let resourceDraft = null;          // Settings' working copy, saved with Save
+let resourceDraft = null;
 
-// The resources with a Search button: the ready-made ones ticked, in their
-// own order, then the user's own.
 function activeResources(saved, presets) {
   return [...presets.filter(p => (saved.on || []).includes(p.id)), ...(saved.own || [])];
 }
@@ -815,7 +730,6 @@ function resourceUrl(template, query) {
   return template.split('{q}').join(encodeURIComponent(query));
 }
 
-// Why an address of one's own can't be used, or ''. The server says the same.
 function resourceProblem(name, url) {
   if (!name) return 'A library resource has no name.';
   if (!/^https?:\/\/[^\s/]+\.\S+$/.test(url) || url.length > 1000)
@@ -826,8 +740,7 @@ function resourceProblem(name, url) {
   return '';
 }
 
-// The page arrives with them drawn (index.html); they are drawn again here
-// after Settings are saved, in the same form.
+// Must match the form index.html draws at start.
 function renderResourceButtons() {
   const wrap = document.getElementById('resourceButtons');
   if (!wrap) return;
@@ -850,7 +763,6 @@ function openLibraryResource(i) {
   openInAppBrowser(proxify(resourceUrl(r.url, q)), r.name);
 }
 
-// Settings: the ready-made ones to tick, then the user's own, each removable.
 function renderResourceList() {
   const wrap = document.getElementById('resourceList');
   if (!wrap || !resourceDraft) return;
@@ -874,8 +786,6 @@ function toggleResource(id, on) {
   resourceDraft.on = resourceDraft.on.filter(x => x !== id).concat(on ? [id] : []);
 }
 
-// Adds what is typed in the two fields. False, with a popup saying why, when it
-// can't be used; true when added or when both fields are empty.
 function addOwnResource() {
   const nameEl = document.getElementById('resourceName'), urlEl = document.getElementById('resourceUrl');
   const name = nameEl.value.split(/\s+/).filter(Boolean).join(' '), url = urlEl.value.trim();
@@ -893,24 +803,19 @@ function removeOwnResource(i) {
   renderResourceList();
 }
 
-// Wrap a URL in the active institutional proxy so paywalled-but-subscribed
-// papers open through the user's library. No-op if no proxy is active.
-// Handles two EZProxy modes plus OpenAthens:
-//   1) URL-prefix / login style:  https://login.ezproxy.uni.edu/login?url=
-//   2) hostname-rewriting style:  https://ezp.biblio.unitn.it
+// Through the active library's proxy: EZProxy (both modes) or OpenAthens.
 function proxify(url) {
   const p = currentProxyUrl();
   if (!p || !url) return url;
 
-  // ── Mode 1: prefix style (contains/ends with "url=") ──────────────────
+  // ── Mode 1: prefix style (contains/ends with "url=") ──
   if (/url=$/i.test(p) || p.endsWith('=') || /\?url=/i.test(p)) {
     return (/\?url=/i.test(p) ? p : p) + encodeURIComponent(url);
   }
 
-  // Bare proxy domain (strip scheme/path)
   let proxyDomain = p.replace(/^https?:\/\//i, '').replace(/\/.*$/, '');
 
-  // ── Mode 2: hostname-rewriting (e.g. *.ezp.biblio.unitn.it) ───────────
+  // ── Mode 2: hostname-rewriting (e.g. *.ezp.biblio.unitn.it) ──
   if (proxyDomain && !/\//.test(p.replace(/^https?:\/\//i, '')) && !p.includes('?')) {
     try {
       const u = new URL(url);
@@ -920,17 +825,12 @@ function proxify(url) {
     } catch (e) { return url; }
   }
 
-  // ── Fallback: append after the proxy host ─────────────────────────────
+  // ── Fallback: append after the proxy host ──
   return p.replace(/\/$/, '') + '/' + url.replace(/^https?:\/\//, '');
 }
 
-// Toggle the Relevance / Recent sort control.
-// suppressRerun=true updates the UI state only (used when another flow, e.g.
-// running a saved search, will trigger the search itself).
-// ── Appearance: System, Light or Dark ───────────────────────────────────────
-// The page's colours change at once (index.html's head script); the engine
-// keeps the choice and has the app's own windows follow it (the Mac's
-// dialogs, the iPhone's glass bars and alerts).
+// ── Appearance and sort order ──
+// The server keeps the choice and has the native windows follow it.
 let appearance = MS.appearance || 'system';
 function renderAppearance() {
   document.querySelectorAll('#appearanceToggle .sort-opt').forEach(b => {
@@ -956,14 +856,13 @@ function setSortMode(mode, suppressRerun) {
   document.querySelectorAll('#sortToggle .sort-opt').forEach(b => {
     b.classList.toggle('active', b.dataset.sort === mode);
   });
-  // If results are already on screen, re-run so the new ordering applies.
   if (!suppressRerun && allArticles.filter(Boolean).length && !searchRunning) {
     runSearch();
   }
 }
 
-// ── DB checkboxes ─────────────────────────────────────────────────────────
-// Which premium DBs currently have a key (set at render, updated on save)
+// ── Databases ──
+// Which keyed databases have a key
 let dbKeyPresent = {
   scopus:          MS.hasScopus,
   wos:             MS.hasWos,
@@ -974,12 +873,11 @@ let dbKeyPresent = {
 
 document.querySelectorAll('.db-item').forEach(item => {
   item.addEventListener('click', () => {
-    const needsKey = item.dataset.needsKey;   // a key of dbKeyPresent, or undefined
+    const needsKey = item.dataset.needsKey;
     const turningOn = !item.classList.contains('checked');
-    // If enabling a premium DB with no key, prompt gently instead of checking
     if (turningOn && needsKey && !dbKeyPresent[needsKey]) {
       showApiKeyPrompt(needsKey);
-      return;   // don't check it
+      return;
     }
     item.classList.toggle('checked');
     rememberSources();
@@ -990,7 +888,6 @@ document.getElementById('selectAllBtn').addEventListener('click', () => {
   const items = document.querySelectorAll('.db-item');
   const allOn = [...items].every(i => i.classList.contains('checked'));
   items.forEach(i => {
-    // Don't auto-enable keyless premium DBs via "Select all"
     if (!allOn && i.dataset.needsKey && !dbKeyPresent[i.dataset.needsKey]) return;
     i.classList.toggle('checked', !allOn);
   });
@@ -998,14 +895,11 @@ document.getElementById('selectAllBtn').addEventListener('click', () => {
   rememberSources();
 });
 
-// The ticks MedSearch starts with may already be all of them.
 document.getElementById('selectAllBtn').textContent =
   [...document.querySelectorAll('.db-item')].every(i => i.classList.contains('checked'))
     ? 'Deselect all' : 'Select all';
 
-// Your own ticks are what MedSearch starts with next time. A quick search from
-// the menu bar, or a saved search run again, changes them for that search only:
-// only these two clicks call this.
+// Called by the panel's two clicks only: other searches change the ticks for that search alone.
 function rememberSources() {
   fetch('/sources', {
     method: 'POST', headers: {'Content-Type': 'application/json'},
@@ -1017,7 +911,6 @@ function getSelectedDBs() {
   return [...document.querySelectorAll('.db-item.checked')].map(i => i.dataset.db);
 }
 
-// The chip beside Search always says what will be searched: "PubMed + 2".
 const _DB_SHORT = {pubmed: 'PubMed', cochrane: 'Cochrane', guidelines: 'Guidelines',
                    clinicaltrials: 'ClinicalTrials.gov', arxiv: 'arXiv', scopus: 'Scopus',
                    wos: 'Web of Science', europepmc: 'Europe PMC', openalex: 'OpenAlex',
@@ -1040,7 +933,7 @@ new MutationObserver(updateSourcesSummary)
 updateSourcesSummary();
 renderLanguages();
 
-// ── API key prompt for premium databases ────────────────────────────────────
+// ── API key prompt ──
 const DB_KEY_INFO = {
   scopus: {
     name: 'Scopus',
@@ -1107,13 +1000,11 @@ function goToSettingsFromPrompt() {
   openSettings();
 }
 
-// The settings that hold the key each database needs.
 const DB_KEY_SETTING = {scopus: 'scopus_api_key', wos: 'wos_api_key', ieee: 'ieee_api_key',
                         semanticscholar: 'semantic_scholar_api_key',
                         googlebooks: 'google_books_api_key'};
 
-// Refresh the badges of the databases that need a key, and the internal state,
-// from the settings as /settings returns them (masked: only whether each is set).
+// From /settings' masked values: only whether each key is set.
 function refreshDbKeyBadges(settings) {
   for (const [k, setting] of Object.entries(DB_KEY_SETTING)) {
     dbKeyPresent[k] = !!(settings && settings[setting]);
@@ -1127,14 +1018,13 @@ function refreshDbKeyBadges(settings) {
       badge.textContent = 'API required';
       badge.classList.remove('available');
       badge.classList.add('needs-key');
-      // if it was checked but key removed, uncheck it
       const item = document.querySelector(`.db-item[data-db="${k}"]`);
       if (item) item.classList.remove('checked');
     }
   }
 }
 
-// Live query-mode hint (mirrors backend is_power_query)
+// Mirrors the backend's is_power_query.
 function detectPowerQuery(q) {
   if (/\b(AND|OR|NOT)\b/.test(q)) return true;
   if (/\[[a-zA-Z/ ]+\]/.test(q))  return true;
@@ -1166,17 +1056,15 @@ if (_strictEl) {
   _strictEl.addEventListener('change', updateQueryHint);
 }
 
-// ── Search (progressive streaming) ─────────────────────────────────────────
+// ── Search (progressive streaming) ──
 let searchAbortController = null;
-const erroredSources = new Map();   // source → error text, for this search (don't clobber the message)
-let doiLookup  = 0;      // how many DOIs this search looks up (0: an ordinary search)
+const erroredSources = new Map();   // source → error text
+let doiLookup  = 0;
 let doiMissing = null;   // {count, text}: the DOIs nothing was found for
 
 function runSearch(isLoadMore) {
-  // Defensive: if called as an event handler (e.g. btn.onclick = runSearch),
-  // the first arg is a MouseEvent. Only treat an explicit `true` as load-more.
+  // As an event handler the first argument is a MouseEvent: only an explicit true counts.
   isLoadMore = (isLoadMore === true);
-  // "Find more" continues the search on screen, even if the box was edited since.
   if (isLoadMore && !lastSearchParams) return;
   const query = isLoadMore ? lastSearchParams.query
                            : document.getElementById('searchInput').value.trim();
@@ -1195,11 +1083,11 @@ function runSearch(isLoadMore) {
   setSearchButtonStop(true);
   if (!isLoadMore) {
     allArticles = [];
-    erroredSources.clear();   // fresh error tracking per search
+    erroredSources.clear();
     doiLookup = 0;
     doiMissing = null;
     closeSynthesis();
-    resetAssistantSuggestions();   // refresh suggestions for the new search
+    resetAssistantSuggestions();
   }
 
   searchAbortController = new AbortController();
@@ -1216,12 +1104,9 @@ function runSearch(isLoadMore) {
     author:      who.author,
     institution: who.institution,
     languages:   [...languages],
-    // The server keeps each source's own position, so "load more" asks every
-    // source for its next batch rather than skipping by the combined count.
     load_more:   isLoadMore,
   };
   if (isLoadMore) {
-    // same filters as the search on screen, only the batch size may change
     const prev = window._lastFullParams || {};
     Object.assign(lastSearchParams, {year_from: prev.year_from, year_to: prev.year_to,
                                      strict: prev.strict, sort: prev.sort,
@@ -1231,8 +1116,7 @@ function runSearch(isLoadMore) {
     window._lastFullParams = Object.assign({}, lastSearchParams);
   }
 
-  // Fresh search: rebuild the results area. Load-more: keep existing results,
-  // just remove the old "load more" button and show a small loading state.
+  // Fresh search: rebuild the results area.
   if (!isLoadMore) {
     scaffoldResults();
     setStatus('searching', 'Searching…');
@@ -1242,7 +1126,6 @@ function runSearch(isLoadMore) {
     setStatus('searching', 'Finding more…');
   }
 
-  // POST then read the SSE stream from the response body
   fetch('/search_stream', {
     method: 'POST',
     headers: {'Content-Type':'application/json'},
@@ -1258,14 +1141,13 @@ function runSearch(isLoadMore) {
         if (done) { finishSearch(query, isLoadMore); return; }
         buffer += decoder.decode(value, {stream:true});
 
-        // SSE events are separated by double newlines
         const parts = buffer.split('\n\n');
-        buffer = parts.pop();   // keep incomplete tail
+        buffer = parts.pop();
         for (const part of parts) {
           const line = part.trim();
           if (!line.startsWith('data:')) continue;
           try { handleSearchEvent(JSON.parse(line.slice(5).trim())); }
-          catch(e) { /* ignore parse errors on keep-alives */ }
+          catch(e) { /* keep-alives don't parse */ }
         }
         return pump();
       });
@@ -1273,7 +1155,6 @@ function runSearch(isLoadMore) {
     return pump();
   }).catch(e => {
     if (e.name === 'AbortError') {
-      // User stopped the search — keep whatever results arrived
       setStatus('done', `Search stopped · ${allArticles.length} result${allArticles.length===1?'':'s'} kept`);
       cleanupAfterSearch();
       return;
@@ -1294,8 +1175,6 @@ function stopSearch() {
 function cleanupAfterSearch() {
   searchRunning = false;
   setSearchButtonStop(false);
-  // Any source still showing a spinner was interrupted — convert it to a count
-  // (or remove the group if it never produced any cards).
   document.querySelectorAll('.source-group').forEach(g => {
     const body = g.querySelector('.source-body');
     const spin = g.querySelector('.source-spinner');
@@ -1304,7 +1183,7 @@ function cleanupAfterSearch() {
       if (cards > 0) {
         spin.outerHTML = `<span class="source-count">${cards}</span>`;
       } else {
-        g.remove();   // interrupted before any results
+        g.remove();
       }
     } else if (body && !body.children.length) {
       g.remove();
@@ -1314,7 +1193,6 @@ function cleanupAfterSearch() {
   if (prog) prog.textContent = '';
 }
 
-// Toggle the Search button between "Search" and "Stop" states
 function setSearchButtonStop(isStop) {
   const btn = document.getElementById('searchBtn');
   if (!btn) return;
@@ -1327,13 +1205,11 @@ function setSearchButtonStop(isStop) {
     btn.textContent = 'Search';
     btn.classList.remove('stop-btn');
     btn.disabled = false;
-    // Wrap so the click MouseEvent isn't passed as the isLoadMore argument
-    // (a bare `btn.onclick = runSearch` would make every click a "load more").
+    // Wrapped: a bare runSearch would get the click event as isLoadMore.
     btn.onclick = () => runSearch();
   }
 }
 
-// Build the empty results shell with a sticky header
 function scaffoldResults() {
   const area = document.getElementById('resultsArea');
   area.innerHTML = `
@@ -1365,9 +1241,7 @@ function scaffoldResults() {
     <div id="sourceGroups"></div>`;
 }
 
-// ── Filtering the results already on screen ────────────────────────────────
-// Filters hide cards; they never refetch, and "Find more" results are
-// filtered the same way as they arrive.
+// Filters hide cards; they never refetch.
 const _TYPE_ORDER = ['Meta-analysis','Systematic review','Guideline','RCT','Clinical trial',
                      'Observational','Review','Case report','Preprint','Registered trial','Book'];
 function _refreshTypeOptions() {
@@ -1407,8 +1281,6 @@ function applyResultFilters() {
   document.getElementById('rfCount').textContent = active ? `${shown} of ${total} shown` : '';
 }
 
-// The sticky results header paints the band above itself only while stuck
-// (see .results-header.stuck in app.css).
 document.getElementById('resultsScroll').addEventListener('scroll', function () {
   const h = document.getElementById('resultsHeader');
   if (!h) return;
@@ -1416,19 +1288,14 @@ document.getElementById('resultsScroll').addEventListener('scroll', function () 
   h.classList.toggle('stuck', h.getBoundingClientRect().top <= stickAt + 1);
 }, {passive: true});
 
-// Reset the app to its initial state — like just-launched, but in-session
-// (databases, saved searches, recent history, settings all preserved).
 function resetToHome() {
-  // Stop any in-flight work
   if (typeof stopSearch === 'function') stopSearch();
   if (typeof closeSynthesis === 'function') closeSynthesis();
 
-  // Clear results & state
   allArticles = [];
   lastSearchParams = null;
   resetAssistantSuggestions();
 
-  // Clear the search box and filters back to defaults
   const q = document.getElementById('searchInput');
   if (q) q.value = '';
   const yf = document.getElementById('yearFrom');  if (yf) yf.value = '';
@@ -1437,10 +1304,9 @@ function resetToHome() {
   clearPeople('institution');
   const mr = document.getElementById('maxResults');if (mr) mr.value = 10;
   const strict = document.getElementById('strictToggle'); if (strict) strict.checked = true;
-  setSortMode('relevance', true);   // back to default ordering
+  setSortMode('relevance', true);
   if (typeof updateQueryHint === 'function') updateQueryHint();
 
-  // Restore the welcome screen
   const area = document.getElementById('resultsArea');
   if (area) area.innerHTML = `
     <div class="empty-state" id="emptyState">
@@ -1450,12 +1316,10 @@ function resetToHome() {
     </div>`;
   setStatus('idle', 'Ready — choose sources and enter a query');
 
-  // If the assistant panel is open, close it (and reset its history too)
   if (assistantOpen) toggleAssistant();
   assistantHistory = [];
   renderAssistantMessages();
 
-  // Scroll to top
   document.getElementById('resultsScroll').scrollTo({top: 0, behavior: _reduceMotion.matches ? 'auto' : 'smooth'});
 }
 
@@ -1475,8 +1339,6 @@ function handleSearchEvent(ev) {
     doiLookup = ev.dois.length;
   }
   else if (ev.type === 'source_start') {
-    // All sources start together; the count of finished ones is the progress.
-    // (Crossref starts last, in a DOI search, once the others have answered.)
     const n = ev.total;
     setStatus('searching', doiLookup
       ? `Looking up ${doiLookup} DOI${doiLookup === 1 ? '' : 's'} in ${n} source${n === 1 ? '' : 's'}…`
@@ -1495,7 +1357,6 @@ function handleSearchEvent(ev) {
     patchRetraction(ev.idx, ev.retraction);
   }
   else if (ev.type === 'source_done') {
-    // Don't clobber an error message that source_error already displayed
     if (!erroredSources.has(ev.source)) {
       finalizeSourceGroup(ev.source, ev.count, null, ev.note);
     }
@@ -1543,39 +1404,34 @@ function addSourcePlaceholder(source) {
   groups.appendChild(grp);
 }
 
-// Append a single article card the moment it arrives
 function appendArticleCard(source, article) {
   const id   = 'grp_' + source.replace(/\W/g,'');
   const body = document.getElementById('body_' + id);
   if (!body) return;
-  allArticles[article._idx] = article;   // store by global index
+  allArticles[article._idx] = article;
   const card = makeCard(article);
   card.id = 'card_' + article._idx;
   card.style.animation = 'fadeInUp 0.3s ease';
   body.appendChild(card);
 }
 
-// Reorder cards within each source group by publication year, newest first.
-// Used in "Recent" sort mode. Cards carry their global index in the DOM id,
-// and allArticles[idx].year holds the year, so we can sort by that.
 function sortGroupsByDate() {
   const yearOf = card => {
     const idx = parseInt((card.id || '').replace('card_', ''), 10);
     const a = allArticles[idx];
     const y = a && a.year ? parseInt(String(a.year).slice(0, 4), 10) : NaN;
-    return isNaN(y) ? -Infinity : y;   // undated items sink to the bottom
+    return isNaN(y) ? -Infinity : y;
   };
   document.querySelectorAll('.source-body').forEach(body => {
     const cards = Array.from(body.querySelectorAll('.article-card'));
     if (cards.length < 2) return;
-    cards.sort((a, b) => yearOf(b) - yearOf(a));   // descending
-    cards.forEach(c => { c.style.animation = ''; body.appendChild(c); });  // re-append in order
+    cards.sort((a, b) => yearOf(b) - yearOf(a));
+    cards.forEach(c => { c.style.animation = ''; body.appendChild(c); });
   });
 }
 
 const AI_SUMMARY_NOTE = 'Written by AI from the abstract. It can be wrong: check the paper.';
 
-// Patch a one-liner into an already-displayed card
 function retractionNote(kind) {
   if (kind === 'retracted') {
     return `<div class="retraction-note retracted" role="note"><strong>Retracted.</strong> This paper has been retracted; do not rely on its findings.</div>`;
@@ -1600,12 +1456,10 @@ function patchOneliner(idx, text) {
   if (allArticles[idx]) allArticles[idx].oneliner = text;
   const card = document.getElementById('card_' + idx);
   if (!card) return;
-  // Reuse the same slot makeCard would have produced (.ai-oneliner)
   let slot = card.querySelector('.ai-oneliner');
   if (!slot) {
     slot = document.createElement('div');
     slot.className = 'ai-oneliner';
-    // place after the authors line, or after the meta row, else after title
     const anchor = card.querySelector('.article-authors')
                 || card.querySelector('.article-meta')
                 || card.querySelector('.article-title');
@@ -1620,8 +1474,6 @@ function patchOneliner(idx, text) {
   slot.style.animation = 'fadeInUp 0.25s ease';
 }
 
-// When a source finishes: turn spinner into a count, handle empty/error.
-// A note says why a source had nothing to give (e.g. it has no DOIs).
 function finalizeSourceGroup(source, count, errorText, note) {
   const id   = 'grp_' + source.replace(/\W/g,'');
   const grp  = document.getElementById(id);
@@ -1638,7 +1490,6 @@ function finalizeSourceGroup(source, count, errorText, note) {
   if (count === 0 && body) {
     body.innerHTML = `<div class="source-empty">${escHtml(note || 'No results from this source.')}</div>`;
   } else if (note && body) {
-    // Said above the results it is about (a database that can't be asked for the languages).
     body.insertAdjacentHTML('afterbegin', `<div class="source-empty source-note">${escHtml(note)}</div>`);
   }
 }
@@ -1652,31 +1503,23 @@ function finishSearch(query, isLoadMore) {
   document.getElementById('searchProgress').textContent = '';
   setStatus('done', `Found ${n} unique article${n===1?'':'s'}`);
 
-  // Convert any lingering spinners (e.g. a source that returned 0) to counts
   document.querySelectorAll('.source-group').forEach(g => {
     const body = g.querySelector('.source-body');
     const spin = g.querySelector('.source-spinner');
     const cards = body ? body.querySelectorAll('.article-card').length : 0;
     const hasError = body && body.querySelector('.source-error');
     if (spin) spin.outerHTML = `<span class="source-count">${cards}</span>`;
-    // Keep groups that have an error message; only remove truly empty ones
     if (body && !body.children.length && !hasError) g.remove();
   });
 
-  // Partial failure shows both: the inline note stays in each failed source's
-  // group, and one dialog names them all so the gap isn't missed.
   const problems = searchProblems(erroredSources, doiMissing, n);
   if (problems) fail(problems.text, problems.title);
 
   applyResultFilters();
 
-  // In "Recent" mode, guarantee newest-first ordering within each source group
-  // (the per-source API date sort usually handles this, but this is a safety net
-  // for sources whose ordering can't be fully trusted, e.g. Cochrane).
+  // A safety net: some sources' date order can't be trusted (Cochrane).
   if (sortMode === 'date') sortGroupsByDate();
 
-  // Show "no results" empty state ONLY if there are no results AND no error
-  // messages to display (otherwise we'd wipe the errors).
   const anyErrors = document.querySelector('.source-error');
   if (n === 0 && !anyErrors) {
     document.getElementById('sourceGroups').innerHTML = `
@@ -1687,11 +1530,8 @@ function finishSearch(query, isLoadMore) {
       </div>`;
   }
 
-  // "Find more" button. We hide it when a load-more pass added nothing new
-  // (sources exhausted), or when there are no results at all.
   const addedSomething = !isLoadMore || (n > (window._countBeforeLoadMore || 0));
-  window._countBeforeLoadMore = n;   // remember for the next pass
-  // A DOI search has found all there is to find.
+  window._countBeforeLoadMore = n;
   if (n > 0 && addedSomething && !doiLookup) {
     const perSource = parseInt(document.getElementById('maxResults').value) || 10;
     const groups = document.getElementById('sourceGroups');
@@ -1702,13 +1542,10 @@ function finishSearch(query, isLoadMore) {
       `<button class="load-more-btn" onclick="runMoreResults()">Find ${perSource} more per source ↓</button>`;
     groups.appendChild(wrap);
   } else if (isLoadMore && n > 0) {
-    // Exhausted: let the user know there's nothing more.
     showToast('No more results to load.', 'green');
   }
 }
 
-// The one dialog at the end of a search, or null: every source that failed,
-// and the DOIs nothing was found for.
 function searchProblems(errored, missing, n) {
   const lines = [...errored].map(([src, text]) => `${src}: ${text}`);
   if (missing) lines.push(missing.text);
@@ -1721,8 +1558,6 @@ function searchProblems(errored, missing, n) {
   return {title, text: lines.join('\n\n') + shown};
 }
 
-// "Find more": re-run the same search, asking each source for the next batch,
-// appending the new (deduplicated) results below the current ones.
 function runMoreResults() {
   window._countBeforeLoadMore = allArticles.filter(Boolean).length;
   runSearch(true);
@@ -1736,10 +1571,6 @@ function sourceIcon(s) {
   return `<svg class="ico" aria-hidden="true"><use href="#i-${icons[s] || 'journal'}"/></svg>`;
 }
 
-// The button to a free copy, or ''. A PDF opens in the viewer. A book on NCBI
-// Bookshelf, read as web pages, opens at its Bookshelf page in a MedSearch
-// window; a free Open Library or Google Books book in its reader, which loads
-// a page at a time.
 function freeCopyButton(a) {
   if (a.access_kind !== 'open' || !a.access_link) return '';
   const reader = a.book && (a.book.bookshelf ? 'Read on Bookshelf'
@@ -1749,9 +1580,7 @@ function freeCopyButton(a) {
   return `<button class="link-btn open-access" onclick="openPdf('${escAttr(a.access_link)}', '${escAttr(a.title || 'PDF')}')">${ico('preprint')} Read PDF</button>`;
 }
 
-// A book Open Library lends: its edition's page, where Borrow takes a free
-// Internet Archive account. The window keeps the sign-in. A book Google Books
-// shows some pages of: its preview.
+// Open Library lends it, or Google Books shows some pages.
 function borrowButton(a) {
   if (!a.book) return '';
   const title = escAttr(a.title || 'Book');
@@ -1763,10 +1592,7 @@ function borrowButton(a) {
   return out;
 }
 
-// WorldCat, the libraries' shared catalogue, on this book: by its ISBN when it
-// has one, else by its title and first author, which finds every edition. A
-// chapter is catalogued as its book, so by the book's title; '' when that is
-// not known either.
+// By ISBN, else title and first author. A chapter is catalogued as its book; '' when unknown.
 function worldcatUrl(a) {
   const b = a.book || {};
   const isbn = (b.isbn || [])[0];
@@ -1777,12 +1603,7 @@ function worldcatUrl(a) {
   return q ? 'https://search.worldcat.org/search?' + new URLSearchParams({q}) : '';
 }
 
-// The book in the catalogue of the user's own library, through the library's
-// OpenURL address (its link resolver or discovery service): the library's page
-// for it, which says whether the library holds it or has the e-book, and offers
-// a request or an interlibrary loan when it hasn't. A chapter is asked as a
-// chapter of its book, '' when neither the book's title nor its ISBN is known.
-// '' too when the library has no such address.
+// A chapter is asked as a chapter of its book; '' without an address, or a title or ISBN.
 function libraryOpenUrl(a, lib) {
   const b = a.book || {};
   const base = ((lib && lib.openurl) || '').trim();
@@ -1805,9 +1626,6 @@ function libraryOpenUrl(a, lib) {
   return base + glue + fields;
 }
 
-// A book's ways to a copy beyond the free one: the user's own library, the
-// libraries that hold it, and its Open Library page. Bookshelf's books are free
-// online, so they have none.
 function libraryButtons(a) {
   if (!a.book || a.book.bookshelf) return '';
   const title = escAttr(a.title || 'Book');
@@ -1835,22 +1653,20 @@ function makeCard(a) {
     const hasProxy = !!currentProxyUrl();
     const doiHref = proxify(a.access_link);
     if (hasProxy) {
-      // Open through the library in the built-in browser, where the proxy
-      // login session applies — so subscribed/paywalled papers load reliably.
+      // The built-in browser holds the proxy sign-in.
       links += `<button class="link-btn doi" onclick="openInAppBrowser('${escAttr(doiHref)}', '${escAttr(a.title || 'Article')}')">${ico('library')} DOI (via library)</button>`;
     } else {
       links += `<a class="link-btn doi" href="${escHtml(doiHref)}" target="_blank">${ico('external')} DOI</a>`;
     }
   }
   if (a.scihub && a.scihub.length) {
-    // Normalize: support old single-string format too (defensive)
+    // older results hold a single string
     const mirrors = Array.isArray(a.scihub) ? a.scihub : [a.scihub];
     const primary = mirrors[0];
     const alts = mirrors.slice(1);
     const titleAttr = escAttr(a.title || 'PDF');
     if (alts.length) {
       const altsHtml = alts.map(u => {
-        // pretty label: just the hostname
         let host = u;
         try { host = new URL(u).hostname; } catch(_) {}
         return `<button class="scihub-alt-item" onclick="openPdf('${escAttr(u)}', '${titleAttr}')">${escHtml(host)}</button>`;
@@ -1875,19 +1691,11 @@ function makeCard(a) {
   const citeBtn = a.doi
     ? `<button class="link-btn cite-btn" onclick="openCitations(${a._idx})">${ico('cite')} Citations</button>`
     : '';
-  // when there's no cite button, explain takes the right-push
   const explainBtn = `<button class="link-btn explain-btn${a.doi ? '' : ' push-right'}" onclick="openExplain(${a._idx})">${ico('sparkle')} Explain</button>`;
-  // Send this one article straight to Zotero: the desktop app's connector
-  // when it is running, else Zotero's web API with the person's key (the
-  // iPhone's only way; his phone, 20 Oct: the share sheet was not saving).
   const zoteroBtn = `<button class="link-btn zotero-btn" onclick="sendSingleToZotero(${a._idx}, event)" title="Save to Zotero">${ico('download')} Zotero</button>`;
 
-  // Study design, from PubMed's publication types (and the source for
-  // preprints / registered trials). Strongest evidence first.
   const typeTags = (a.pub_types || [])
     .map(t => `<span class="meta-tag ptype">${escHtml(t)}</span>`).join(' ');
-  // A retraction is stated on the card itself, above everything the reader
-  // might otherwise quote from it.
   if (a.retraction === 'retracted') card.classList.add('is-retracted');
   const retraction = retractionNote(a.retraction);
   const abstract = a.abstract || '';
@@ -1921,7 +1729,7 @@ function toggleAbstract(idx) {
   btn.textContent = el.classList.contains('expanded') ? 'Show less ▴' : 'Show more ▾';
 }
 
-// ── AI Synthesis ───────────────────────────────────────────────────────────
+// ── AI Synthesis ──
 let synthesisEventSource = null;
 
 function openSynthesis() {
@@ -1953,8 +1761,6 @@ function openSynthesis() {
   es.onerror = () => {
     es.close(); synthesisEventSource = null;
     document.getElementById('synthesisStopBtn').style.display = 'none';
-    // Dropped before a word arrived: nothing to read, so say so rather than
-    // leave an empty sheet open.
     if (!text._raw) { closeSynthesis(); fail('The connection to MedSearch dropped. Try again.', "Couldn't write the synthesis"); }
   };
 }
@@ -1966,7 +1772,6 @@ function stopSynthesis() {
     synthesisEventSource = null;
   }
   const text = document.getElementById('synthesisText');
-  // Only a synthesis cut off mid-stream says so; a finished one is left alone.
   if (synthesisEventSource === null && stopping && text && text._raw) {
     setMd(text, text._raw + '\n\n— stopped —');
   }
@@ -1974,7 +1779,7 @@ function stopSynthesis() {
 }
 
 function closeSynthesis() {
-  stopSynthesis();   // also halts any in-progress generation
+  stopSynthesis();
   const panel = document.getElementById('synthesisPanel');
   const a = (_sheetsSlide() || _sheetsCentred()) && panel.classList.contains('open') ? _sheetOut(panel) : null;
   synthesisOpen = false;
@@ -1982,26 +1787,20 @@ function closeSynthesis() {
   else panel.classList.remove('open');
 }
 
-// ── The AI tab: the switch and the monthly limit ────────────────────────────
 let aiEnabled = MS.aiOn;
-let aiHasKey = MS.hasAiKey;     // follows a Settings save (saveSettings)
-let assistantOpen = false;   // declared here so applyAIState() can read it safely on load
+let aiHasKey = MS.hasAiKey;
+let assistantOpen = false;
 
-// ── The AI provider: Anthropic directly, OpenRouter in front of it, or a
-// model on a computer of the user's own ─────────────────────────────────────
-// All answer the same requests, so the choice is only about where the key
-// lives and which model is asked for. It is the user's own choice: a provider
-// with no key is never swapped for the other one behind their back.
+// ── The AI: provider, switch, assistant ──
+// A provider with no key is never swapped for another silently.
 const AI_PROVIDERS = {
   anthropic:  {label: 'Anthropic'},
   openrouter: {label: 'OpenRouter'},
   local:      {label: 'Local model'},
 };
-let localModel = '';       // the local model saved, kept listed while its server is off
+let localModel = '';       // kept listed while its server is off
 let aiProvider = AI_PROVIDERS[MS.aiProvider] ? MS.aiProvider : 'anthropic';
 
-// Show the key field and the models of the provider in use, and leave the
-// other's alone: its saved key stays where it is until it is chosen again.
 function renderAiProvider() {
   document.querySelectorAll('#aiProviderToggle .sort-opt').forEach(b => {
     const on = b.dataset.provider === aiProvider;
@@ -2021,7 +1820,6 @@ function renderAiProvider() {
     const el = document.getElementById(id);
     if (el) el.hidden = !local;
   }
-  // The AI panel says whose key it needs.
   const small = document.querySelector('#aiSwitchText small');
   if (small) small.textContent = `Summaries, synthesis, Explain and the assistant, through ${local ? 'your local model' : `your ${label} key`}`;
   const hint = document.getElementById('aiKeyHint');
@@ -2032,8 +1830,7 @@ function _aiNeeds() {
                                 : `Needs an ${AI_PROVIDERS[aiProvider].label} API key: add one in Settings.`;
 }
 
-// The models the local server offers. The one saved stays in the list even
-// when the server is off, so saving Settings then doesn't lose it.
+// The saved model stays listed while the server is off, so Save doesn't lose it.
 let _localAsked = 0;
 async function loadLocalModels() {
   const sel = document.getElementById('set_local_model');
@@ -2052,7 +1849,7 @@ async function loadLocalModels() {
   } catch (e) {
     res = {ok: false, message: 'MedSearch did not answer.'};
   }
-  if (asked !== _localAsked) return;        // the address changed meanwhile
+  if (asked !== _localAsked) return;
   const models = res.ok ? res.models : [];
   const options = models.map(m => [m.name, m.online ? `${m.name} (online)` : m.name]);
   if (chosen && !models.some(m => m.name === chosen))
@@ -2072,8 +1869,7 @@ function setAiProvider(value) {
 }
 renderAiProvider();
 
-// The switch in the AI panel. Without a key, "on" makes no sense: Settings
-// opens instead and the switch stays off.
+// Without a key, Settings opens and the switch stays off.
 function setAI(on) {
   if (on && !aiHasKey && !aiEnabled) {
     const sw = document.getElementById('aiSwitch');
@@ -2096,7 +1892,6 @@ function setAI(on) {
 }
 function toggleAI() { setAI(!aiEnabled); }
 
-// Reflect the current AI state across the badge and all AI UI elements
 function applyAIState() {
   const badge = document.getElementById('aiBadge');
   if (badge) {
@@ -2108,19 +1903,15 @@ function applyAIState() {
   if (sw) sw.checked = aiEnabled;
   const keyHint = document.getElementById('aiKeyHint');
   if (keyHint) keyHint.hidden = !!aiHasKey;
-  // The dock's Assistant button only exists while AI is on
   const dockAssistant = document.getElementById('dockAssistant');
   if (dockAssistant) dockAssistant.hidden = !aiEnabled;
-  // If the assistant panel is open and AI gets turned off, close it
   if (!aiEnabled && assistantOpen) toggleAssistant();
-  // AI Synthesis button in the results header (may not exist yet)
   document.querySelectorAll('.ai-synthesis-btn').forEach(b => {
     b.style.display = aiEnabled ? '' : 'none';
   });
 }
 
-// The limit: a switch and an amount, saved as soon as either changes. With
-// the switch on, spending stops at the amount — at $0 before the first call.
+// The limit saves at once; at $0 spending stops before the first call.
 let _aiCapSaving = null;
 function _aiCapFields() {
   const sw = document.getElementById('aiCapSwitch');
@@ -2166,9 +1957,6 @@ async function saveAICap() {
   loadUsage();
 }
 
-// What the AI has cost this month and where the limit stands, shown in the
-// AI panel. Counted from what the API reports it used, so it follows the
-// real calls rather than guessing.
 async function loadUsage() {
   const el = document.getElementById('aiSpend');
   if (!el) return;
@@ -2200,7 +1988,7 @@ function toggleAssistant() {
     panel.classList.add('open');
     if (_sheetsSlide() || _sheetsCentred()) _sheetIn(panel);
     renderAssistantMessages();
-    loadAssistantSuggestions();   // suggestions appear when opened
+    loadAssistantSuggestions();
     setTimeout(() => document.getElementById('assistantInput').focus(), 100);
   } else {
     const a = (_sheetsSlide() || _sheetsCentred()) ? _sheetOut(panel) : null;
@@ -2225,7 +2013,6 @@ function renderAssistantMessages() {
   box.scrollTop = box.scrollHeight;
 }
 
-// Turn [N] references into clickable spans that scroll to that card
 function linkifyCites(text) {
   return renderMd(text).replace(/\[(\d+)\]/g, (m, n) =>
     `<span class="cite-ref" onclick="jumpToCard(${parseInt(n)-1})">[${n}]</span>`);
@@ -2244,7 +2031,6 @@ function jumpToCard(idx) {
 
 async function loadAssistantSuggestions() {
   const wrap = document.getElementById('assistantSuggestions');
-  // Only show suggestions if there's a current search and we haven't loaded yet this session
   if (!allArticles.filter(Boolean).length) { wrap.innerHTML = ''; return; }
   if (assistantSuggestionsLoaded) return;
   wrap.innerHTML = '<div class="suggestions-label">Thinking of questions…</div>';
@@ -2274,7 +2060,6 @@ function sendAssistantMessage() {
   const text  = input.value.trim();
   if (!text || assistantStreaming) return;
 
-  // hide suggestions once the conversation starts
   document.getElementById('assistantSuggestions').innerHTML = '';
 
   assistantHistory.push({role:'user', content:text});
@@ -2282,12 +2067,10 @@ function sendAssistantMessage() {
   input.style.height = 'auto';
   renderAssistantMessages();
 
-  // Add a placeholder assistant message that we'll stream into
   assistantHistory.push({role:'assistant', content:''});
   const msgIndex = assistantHistory.length - 1;
   renderAssistantMessages();
 
-  // Show a typing indicator on the (empty) last bubble
   const box = document.getElementById('assistantMessages');
   const typing = document.createElement('div');
   typing.className = 'msg-typing';
@@ -2302,7 +2085,7 @@ function sendAssistantMessage() {
   fetch('/assistant/chat', {
     method: 'POST',
     headers: {'Content-Type':'application/json'},
-    body: JSON.stringify({messages: assistantHistory.slice(0, -1)})  // exclude empty placeholder
+    body: JSON.stringify({messages: assistantHistory.slice(0, -1)})
   }).then(response => {
     const reader  = response.body.getReader();
     const decoder = new TextDecoder();
@@ -2339,8 +2122,7 @@ function sendAssistantMessage() {
   });
 }
 
-// An error is a dialog, not a reply: the empty answer is dropped from the
-// conversation (so it is not sent back as context), and the question stays.
+// Dropped from the conversation, so it is not sent back as context.
 function _assistantFailed(msgIndex, text) {
   if (assistantHistory[msgIndex] && assistantHistory[msgIndex].role === 'assistant')
     assistantHistory.splice(msgIndex, 1);
@@ -2366,25 +2148,19 @@ function finishAssistantMessage() {
   renderAssistantMessages();
 }
 
-// When a new search runs, reset suggestions so they refresh next time assistant opens
 function resetAssistantSuggestions() {
   assistantSuggestionsLoaded = false;
 }
 
-// auto-grow the textarea
-// The splash keeps the window hidden until the page says it has loaded
-// (splash.py). pywebview's bridge arrives once the page has finished loading.
+// The splash hides the window until this call; pywebview's bridge arrives after load.
 function tellWindowReady() {
   try { window.pywebview.api.page_ready(); } catch (e) { /* a browser tab: no splash */ }
 }
 if (window.pywebview && window.pywebview.api && window.pywebview.api.page_ready) tellWindowReady();
 else window.addEventListener('pywebviewready', tellWindowReady, {once: true});
 
-// ── The phone: the sources chip in its own pill above the dock ────────────
-// A phone-narrow window (touch.css, 700px) shows the search pill with the
-// field and Search alone, and the sources chip in a pill of its own at the
-// bottom (his choice, 19 Oct). The chip is moved rather than duplicated, so
-// it keeps its state and its handlers; a widening window puts it back.
+// ── The phone: the sources chip in its own pill above the dock ──
+// Moved, not duplicated: it keeps its state and handlers.
 const _phoneQuery = window.matchMedia('(max-width: 700px)');
 function placeSourcesChip() {
   const chip = document.getElementById('dockSources');
@@ -2409,9 +2185,8 @@ document.addEventListener('DOMContentLoaded', () => {
   });
 });
 
-// ── Explain ────────────────────────────────────────────────────────────────
-// One explanation at a time: closing the dialog stops its stream, and a
-// second paper's never shares the text with the first's.
+// ── Explain ──
+// One at a time: closing stops its stream, so two papers never share text.
 let _explainSource = null;
 function openExplain(idx) {
   const a = allArticles[idx];
@@ -2444,7 +2219,7 @@ function closeExplain() {
   closeOverlay('explainOverlay');
 }
 
-// ── Citation graph ─────────────────────────────────────────────────────────
+// ── Citation graph ──
 function openCitations(idx) {
   const a = allArticles[idx];
   if (!a) return;
@@ -2464,10 +2239,10 @@ function closeCitations() {
   closeOverlay('citeOverlay');
 }
 
-// ── PDF viewer (PDF.js — full zoom + fit-to-width) ──────────────────────────
-let pdfDoc = null;          // loaded PDF.js document
-let pdfScale = 1.0;         // current zoom scale
-let pdfFitScale = 1.0;      // the scale that fits the viewer width
+// ── PDF viewer (PDF.js) ──
+let pdfDoc = null;
+let pdfScale = 1.0;
+let pdfFitScale = 1.0;
 let pdfBytes = null;        // raw PDF data (for Save)
 let pdfFilename = 'article.pdf';
 
@@ -2477,9 +2252,7 @@ function _slugifyPdfName(title) {
   return (base || 'article') + '.pdf';
 }
 
-// Each opening of the viewer is one load: closing it, or opening another,
-// aborts the fetch and makes whatever comes back of the old one do nothing
-// (no browser window for a paper given up on, no pages under another title).
+// A closed or replaced load is aborted, and whatever it still brings back does nothing.
 let _pdfLoad = 0, _pdfAbort = null;
 function openPdf(url, title) {
   const load = ++_pdfLoad;
@@ -2502,7 +2275,7 @@ function openPdf(url, title) {
   container.innerHTML = '';
   zoomCtl.style.display = 'none';
   loading.style.display = 'flex';
-  // Sci-Hub takes two hops (page → embedded PDF), so signal it may be slower
+  // Sci-Hub takes two hops (page → embedded PDF).
   const isScihub = /sci-hub/i.test(url);
   document.getElementById('pdfLoadingText').textContent =
     isScihub ? 'Fetching from Sci-Hub…' : 'Loading PDF…';
@@ -2511,8 +2284,6 @@ function openPdf(url, title) {
 
   openOverlay('pdfOverlay');
 
-  // Guard: PDF.js must have loaded (needs internet on first run). If not,
-  // open the article in the browser instead of dead-ending.
   if (!window.pdfjsLib) {
     openInAppBrowser(url, title);
     return;
@@ -2525,9 +2296,7 @@ function openPdf(url, title) {
       if (!current()) return null;
       const ct = res.headers.get('Content-Type') || '';
       if (!res.ok || !ct.includes('pdf')) {
-        // The server couldn't return a direct PDF (paywall, login-gated, or a
-        // JS-rendered page). The browser is the only way to read it, so go
-        // straight there and close this viewer — no dead-end prompt.
+        // Paywalled, login-gated or JS-rendered: only the browser can read it.
         openInAppBrowser(url, title);
         return null;
       }
@@ -2535,26 +2304,23 @@ function openPdf(url, title) {
     })
     .then(async buf => {
       if (!buf || !current()) return;
-      pdfBytes = buf.slice(0);          // keep a copy for Save (getDocument consumes it)
+      pdfBytes = buf.slice(0);          // a copy for Save: getDocument consumes it
       try {
         pdfDoc = await pdfjsLib.getDocument({data: buf}).promise;
         loading.style.display = 'none';
         container.style.display = 'flex';
         zoomCtl.style.display = 'flex';
-        // Default: fit to width
         await computeFitScale();
         pdfScale = pdfFitScale;
         await renderAllPages();
       } catch(e) {
-        // Couldn't render the bytes as a PDF — fall through to the browser.
         if (current()) openInAppBrowser(url, title);
       }
     })
     .catch(e => { if (current()) openInAppBrowser(url, title); });
 }
 
-// Save the currently-open PDF to Downloads. MedSearch writes the file (/save_pdf):
-// a download link here showed the PDF in place of the whole window (26 Sep).
+// Via /save_pdf: a download link would show the PDF in place of the whole window.
 async function savePdf(retried) {
   if (!pdfBytes) { fail('PDF still loading — try again in a moment.'); return; }
   try {
@@ -2579,13 +2345,12 @@ async function savePdf(retried) {
   }
 }
 
-// Work out the scale at which page 1 fills the available width
 async function computeFitScale() {
   if (!pdfDoc) return;
   const page = await pdfDoc.getPage(1);
   const unscaled = page.getViewport({scale: 1});
   const body = document.getElementById('pdfBody');
-  // available width minus container padding (16px each side) and a little margin
+  // minus container padding (16px each side) and a little margin
   const avail = body.clientWidth - 44;
   pdfFitScale = Math.max(0.3, avail / unscaled.width);
 }
@@ -2595,7 +2360,6 @@ async function renderAllPages() {
   container.innerHTML = '';
   updateZoomLabel();
   if (!pdfDoc) return;
-  // Render with a device-pixel multiplier for crispness
   const dpr = window.devicePixelRatio || 1;
   for (let n = 1; n <= pdfDoc.numPages; n++) {
     const page = await pdfDoc.getPage(n);
@@ -2622,11 +2386,9 @@ function updateZoomLabel() {
 
 let _pdfRerenderTimer = null;
 function pdfZoom(dir) {
-  // No artificial cap — step by 20%, floor at 20%
   const step = 0.2;
   pdfScale = Math.max(0.2, pdfScale + dir * step);
   updateZoomLabel();
-  // debounce re-render so rapid clicks don't stack
   clearTimeout(_pdfRerenderTimer);
   _pdfRerenderTimer = setTimeout(renderAllPages, 120);
 }
@@ -2673,7 +2435,6 @@ function renderCitations(data, article) {
     return;
   }
 
-  // Build the visual graph (SVG) + the two lists
   const graphSvg = buildCiteGraph(article, refs, cits);
 
   const refList = refs.length
@@ -2702,8 +2463,7 @@ function renderCitations(data, article) {
     <div class="cite-note">${citeSourcesNote(data.cit_sources)}References from OpenCitations · titles resolved via Crossref</div>`;
 }
 
-// Where the "Cited by" list came from, source by source. A source that failed
-// or had no key says so, so a short list is never mistaken for a complete one.
+// Names failed or keyless sources, so a short list isn't taken for complete.
 function citeSourcesNote(reports) {
   if (!reports || !reports.length) return '';
   const parts = reports.map(r => {
@@ -2730,21 +2490,16 @@ function citeItemHtml(item) {
   </div>`;
 }
 
-// Radial SVG: center node = this paper, references LEFT, citations RIGHT.
-// Every node inside the drawing: the outer row used to be placed beyond its
-// edges, so on a phone, where the drawing shrinks to a third, the lines ran
-// off both sides (his phone, 20 Oct). A narrow screen gets a narrower,
-// taller drawing, with this paper's title under it and larger lettering.
 function buildCiteGraph(article, refs, cits) {
   const narrow = typeof window !== 'undefined' && window.matchMedia &&
                  window.matchMedia('(max-width: 700px)').matches;
   const W = narrow ? 380 : 860, H = narrow ? 400 : 320;
   const cx = W/2, cy = narrow ? (H - 34) / 2 : H/2;
-  const fs = narrow ? 11 : 9;                     // label size, in the drawing's units (inline: app.css sets 9px)
-  const inner = narrow ? 46 : 140;                // the gap kept around this paper
-  const reach = cx - inner - 22;                  // so the outer row stays inside, label and all
-  const vSpan = narrow ? H - 120 : 210;           // vertical spread (clears the side headings)
-  const maxPer = 8;  // nodes shown per side in the graph (lists show all)
+  const fs = narrow ? 11 : 9;                     // in the drawing's units (inline: app.css sets 9px)
+  const inner = narrow ? 46 : 140;
+  const reach = cx - inner - 22;
+  const vSpan = narrow ? H - 120 : 210;
+  const maxPer = 8;
   const r = refs.slice(0, maxPer);
   const c = cits.slice(0, maxPer);
 
@@ -2755,7 +2510,7 @@ function buildCiteGraph(article, refs, cits) {
     if (!n) return;
     const dir = (side === 'left' ? -1 : 1);
     items.forEach((it, i) => {
-      const x = cx + dir * (inner + reach * (0.35 + 0.65 * (i % 2)));  // stagger depth
+      const x = cx + dir * (inner + reach * (0.35 + 0.65 * (i % 2)));
       const frac = n === 1 ? 0.5 : i / (n - 1);
       const y = cy - vSpan/2 + frac * vSpan;
       const cls = side === 'left' ? 'cite-node-ref' : 'cite-node-cit';
@@ -2767,12 +2522,9 @@ function buildCiteGraph(article, refs, cits) {
   place(r, 'left');
   place(c, 'right');
 
-  // Center node + label: under the node on a wide drawing, under the whole
-  // drawing on a narrow one, where the nodes come close to the middle.
   nodes += `<circle class="cite-node-center" cx="${cx}" cy="${cy}" r="12"/>`;
   const shortTitle = (article.title || '').slice(0, 34) + ((article.title||'').length>34?'…':'');
   nodes += `<text class="cite-node-label" x="${cx}" y="${narrow ? H - 8 : cy + 30}" text-anchor="middle" style="font-size:${fs}px;font-weight:700">${escHtml(shortTitle)}</text>`;
-  // side headers, over the middle of each side
   const hx = inner + reach * 0.675;
   nodes += `<text class="cite-axis-label" x="${cx - hx}" y="16" text-anchor="middle">↓ REFERENCES</text>`;
   nodes += `<text class="cite-axis-label" x="${cx + hx}" y="16" text-anchor="middle">↑ CITED BY</text>`;
@@ -2789,9 +2541,8 @@ function buildCiteGraph(article, refs, cits) {
   </div>`;
 }
 
-// ── Export ─────────────────────────────────────────────────────────────────
-// What the export and "send to Zotero" cover: when result filters are on,
-// only the cards they leave visible; otherwise everything found.
+// ── Export ──
+// With result filters on, only the visible cards.
 function exportSelection() {
   const all = allArticles.filter(Boolean);
   const cards = [...document.querySelectorAll('.article-card')];
@@ -2818,7 +2569,6 @@ function closeExport() {
   closeOverlay('exportOverlay');
 }
 
-// Check whether the Zotero desktop app is running, update the row accordingly
 function checkZoteroAvailable() {
   const row    = document.getElementById('zoteroRow');
   const status = document.getElementById('zoteroStatus');
@@ -2878,7 +2628,6 @@ async function sendToZotero() {
   }
 }
 
-// No desktop Zotero and no key: offer Settings, where the key goes.
 async function askForZoteroKey(message) {
   const yes = await ask({title: 'Save to Zotero', text: message, okLabel: 'Open Settings'});
   if (!yes) return;
@@ -2887,7 +2636,6 @@ async function askForZoteroKey(message) {
   if (field) setTimeout(() => { field.scrollIntoView({block: 'center'}); field.focus(); }, 300);
 }
 
-// Send a single article (by index) to Zotero from its card button
 async function sendSingleToZotero(idx, ev) {
   const btn = ev && ev.currentTarget ? ev.currentTarget : null;
   if (btn) { btn.disabled = true; btn.innerHTML = `${ico('download')} Sending…`; }
@@ -2913,10 +2661,7 @@ async function sendSingleToZotero(idx, ev) {
   }
 }
 
-// iOS: the folder exports and saved PDFs go to is picked once in Files
-// (Downloads), the system's own folder picker; true once one is picked.
-// The answer is the folder's name ('' when none was picked), which Settings
-// then shows: before, the pick left no trace there (his phone, 21 Oct).
+// iOS picks the folder once, in the system's picker; returns its name, or '' for none.
 async function pickExportFolder() {
   const native = globalThis.__msNative;
   if (!native || !native.pickFolder) return '';
@@ -2964,18 +2709,14 @@ async function doExport(retried) {
   showToast('Export complete!', 'green');
 }
 
-// ── Settings ───────────────────────────────────────────────────────────────
-// The library edits in Settings act on the live list, so leaving without
-// saving puts back what was there (the sweep, 20 Oct). The AI provider is
-// like that: picking one shows its key field at once, so leaving without
-// saving puts the old one back.
+// ── Settings ──
+// Libraries and provider change live, so leaving without saving puts them back.
 let _settingsSaved = false, _librariesBefore = null, _providerBefore = null;
 async function openSettings() {
   _settingsSaved = false;
   _librariesBefore = {list: JSON.parse(JSON.stringify(institutionProxies)), active: activeProxy};
   _providerBefore = aiProvider;
   openOverlay('settingsOverlay');
-  // Load which keys are already saved and indicate them in each field.
   const fields = {
     anthropic_api_key: 'set_anthropic',
     openrouter_api_key: 'set_openrouter',
@@ -2991,7 +2732,6 @@ async function openSettings() {
     core_api_key:      'set_core',
     unpaywall_email:   'set_email',
   };
-  // Reset all to their original placeholders first
   _keysToClear.clear();
   document.querySelectorAll('.key-remove').forEach(b => b.remove());
   for (const id of Object.values(fields)) {
@@ -3014,28 +2754,24 @@ async function openSettings() {
       const val = data[key];
       if (!el || !val) continue;
       if (key === 'unpaywall_email') {
-        // Email isn't sensitive — show it in full so they can see/edit it
         el.value = val;
         el.classList.add('has-saved');
       } else {
-        // API keys stay masked; show a "saved" indicator in the placeholder
+        // API keys stay masked: only the last 4 characters show.
         const last4 = val.slice(-4);
         el.placeholder = `✓ Saved (••••${last4}) — type to replace`;
         el.classList.add('has-saved');
         _addRemoveKeyButton(el, key);
       }
     }
-  } catch(e) { /* if it fails, fields just show normal placeholders */ }
-  // Sync proxies from the server, then rebuild the merged list (predefined +
-  // saved) so UniTN/ASUIT/FBK always show and saved URLs land in their slots.
+  } catch(e) { }
+  // Merged, so the predefined ones always show and saved URLs land in their slots.
   try {
     const s = await (await fetch('/settings')).json();
     if (Array.isArray(s.institution_proxies)) savedProxies = s.institution_proxies;
     if (typeof s.active_proxy === 'number') activeProxy = s.active_proxy;
     institutionProxies = buildInstitutions();
     if (s.library_resources) libraryResources = s.library_resources;
-    // The provider in use, and the models asked for under OpenRouter. They are
-    // settings, not secrets, so they come back as they are.
     if (AI_PROVIDERS[s.ai_provider]) { aiProvider = s.ai_provider; renderAiProvider(); }
     const mainModel = document.getElementById('set_openrouter_main');
     const fastModel = document.getElementById('set_openrouter_fast');
@@ -3053,8 +2789,7 @@ async function openSettings() {
   document.getElementById('resourceName').value = document.getElementById('resourceUrl').value = '';
   renderResourceList();
 }
-// A blank field means "keep the saved key", so removing one is its own action,
-// applied when Settings is saved.
+// A blank field keeps the saved key, so removing one is its own action, applied on Save.
 const _keysToClear = new Set();
 function _addRemoveKeyButton(input, key) {
   const btn = document.createElement('button');
@@ -3090,7 +2825,7 @@ function closeSettings() {
   closeOverlay('settingsOverlay');
 }
 
-// ── Institutional proxy management ──────────────────────────────────────────
+// ── Institutional proxy management ──
 function renderProxyRows() {
   const wrap = document.getElementById('proxyList');
   if (!wrap) return;
@@ -3126,16 +2861,14 @@ function pickActiveInSettings(i) {
 
 function deleteCustomInstitution(i) {
   institutionProxies.splice(i, 1);
-  // The active one stays the same library: the ones after it move up one;
-  // the active one itself gone means no library.
   if (i < activeProxy) activeProxy--;
   else if (i === activeProxy) activeProxy = -1;
   renderProxyRows();
   renderProxyPicker();
 }
 
-// ── Add/edit institution popup ──────────────────────────────────────────────
-let editingProxyIndex = null;   // index being edited, or null for "add new"
+// ── Add/edit institution popup ──
+let editingProxyIndex = null;
 
 function openProxyEditor(i) {
   editingProxyIndex = (typeof i === 'number') ? i : null;
@@ -3145,7 +2878,6 @@ function openProxyEditor(i) {
     isEdit ? `Set up ${inst.label}` : 'Add an institution';
   const labelField = document.getElementById('proxyEditorLabelField');
   const labelInput = document.getElementById('proxyEditorLabel');
-  // Predefined institutions have a fixed name; hide the label field for them
   if (isEdit && inst.predefined) {
     labelField.style.display = 'none';
   } else {
@@ -3168,16 +2900,13 @@ function saveProxyEditor() {
   const openurl = document.getElementById('proxyEditorOpenUrl').value.trim();
   const labelInput = document.getElementById('proxyEditorLabel');
   if (editingProxyIndex !== null) {
-    // Editing an existing institution
     institutionProxies[editingProxyIndex].url = url;
     institutionProxies[editingProxyIndex].openurl = openurl;
     if (!institutionProxies[editingProxyIndex].predefined) {
       institutionProxies[editingProxyIndex].label = labelInput.value.trim() || 'Institution';
     }
-    // If it now has a URL and nothing is active yet, make it active
     if (url && activeProxy === -1) activeProxy = editingProxyIndex;
   } else {
-    // Adding a new custom institution
     if (!url) { closeProxyEditor(); return; }
     institutionProxies.push({id: null, label: labelInput.value.trim() || 'Institution', url: url,
                              openurl: openurl, predefined: false});
@@ -3188,13 +2917,10 @@ function saveProxyEditor() {
   renderProxyPicker();
 }
 
-// The Library picker in the Options panel. Hidden when no proxies exist.
 function renderProxyPicker() {
   const sel = document.getElementById('proxyPicker');
   if (!sel) return;
-  // Only offer institutions that actually have a proxy URL configured.
-  // Keep the original merged-list index as the option value so selecting it
-  // sets the right active proxy.
+  // The option value is the merged-list index, which sets the right active proxy.
   const usable = institutionProxies
     .map((p, i) => ({p, i}))
     .filter(x => x.p.url && x.p.url.trim());
@@ -3214,17 +2940,13 @@ function renderProxyPicker() {
 
 function onProxyPick(val) {
   activeProxy = parseInt(val, 10);
-  // Persist the choice
   fetch('/proxy/active', {
     method: 'POST', headers: {'Content-Type':'application/json'},
     body: JSON.stringify({index: activeProxy})
   }).catch(() => {});
-  // Re-render visible result cards so DOI links use the new proxy
   rerenderVisibleCards();
 }
 
-// Re-render the currently-displayed article cards in place (e.g. after the
-// active proxy changes, so DOI links point at the right library).
 function rerenderVisibleCards() {
   document.querySelectorAll('.article-card').forEach(card => {
     const idx = parseInt((card.id || '').replace('card_', ''), 10);
@@ -3237,9 +2959,8 @@ function rerenderVisibleCards() {
   applyResultFilters();
 }
 
-// A library's OpenURL address as saved: a predefined library's only when it
-// differs from the built-in one (an emptied one included, which hides its
-// button), so the built-in one can be corrected later; another's when set.
+// A predefined library's only when it differs (an emptied one included), so the
+// built-in one can be corrected later.
 function openUrlToSave(p) {
   const openurl = (p.openurl || '').trim();
   const preset = PREDEFINED_INSTITUTIONS.find(x => p.id && x.id === p.id);
@@ -3263,29 +2984,22 @@ async function saveSettings() {
     core_api_key:      document.getElementById('set_core').value.trim(),
     unpaywall_email:   document.getElementById('set_email').value.trim(),
   };
-  // Only send fields the user actually filled in, so blank fields don't
-  // wipe previously-saved keys (the masked placeholder means "already set").
+  // Blank fields are left out: sending them would wipe saved keys.
   const payload = {};
   for (const [k, v] of Object.entries(raw)) {
     if (v && !_keysToClear.has(k)) payload[k] = v;
   }
   payload.clear = [..._keysToClear];
-  // Which service the AI talks to, and the models asked for under OpenRouter.
   payload.ai_provider = aiProvider;
   const orMain = document.getElementById('set_openrouter_main');
   const orFast = document.getElementById('set_openrouter_fast');
   if (orMain && orMain.value.trim()) payload.openrouter_model_main = orMain.value.trim();
   if (orFast && orFast.value.trim()) payload.openrouter_model_fast = orFast.value.trim();
-  // The local model: its server's address, and the model (the one saved, if
-  // the list was never filled).
   if (aiProvider === 'local') {
     payload.local_ai_url = document.getElementById('set_local_url').value.trim();
     payload.local_ai_model = document.getElementById('set_local_model').value || localModel;
   }
-  // Proxies: send the full list (drop empty rows) + the active index.
-  // Persist proxies that have a URL. Keep the `id` for predefined institutions
-  // so their URL rehydrates into the right slot on reload (and isn't duplicated
-  // as a custom entry). Custom institutions have id null.
+  // The id is kept, so a predefined URL returns to its slot and isn't duplicated as custom.
   const cleanProxies = institutionProxies
     .filter(p => (p.url || '').trim())
     .map(p => ({
@@ -3297,7 +3011,7 @@ async function saveSettings() {
     }));
   payload.institution_proxies = cleanProxies;
   payload.active_proxy = activeProxy;
-  // A resource typed but not added with its button is added now, or nothing saves.
+  // A resource typed but not added is added now, or nothing saves.
   if (resourceDraft) {
     if (!addOwnResource()) return;
     payload.library_resources = resourceDraft;
@@ -3311,9 +3025,8 @@ async function saveSettings() {
     body: JSON.stringify(payload)
   })).json().catch(() => ({ok: false, message: 'MedSearch did not answer.'}));
   if (!saved.ok) { fail(saved.message || 'Settings could not be saved.', "Couldn't save settings"); return; }
-  // A warning means the settings ARE saved; only a part of them didn't apply.
+  // A warning means the settings are saved, except one part.
   if (saved.warning) fail(saved.warning, 'Opening at login was not changed');
-  // Reflect saved proxies locally (rebuild merged list) and refresh the picker
   savedProxies = cleanProxies;
   institutionProxies = buildInstitutions();
   renderProxyPicker();
@@ -3321,18 +3034,15 @@ async function saveSettings() {
     libraryResources = payload.library_resources;
     renderResourceButtons();
   }
-  // Refresh the badges of the keyed databases for any newly-added (or removed) keys
   try {
     const s = await (await fetch('/settings')).json();
     refreshDbKeyBadges(s);
-    // A key added makes AI possible; a key removed turns it off here too.
     if (typeof s.has_ai_key === 'boolean') {
       aiHasKey = s.has_ai_key;
       aiEnabled = s.has_ai_key && s.ai_enabled !== false;
       applyAIState();
     }
-    // The provider the server settled on, and its key: the key that counts is
-    // the one of the provider in use.
+    // The key that counts is the one of the provider in use.
     if (AI_PROVIDERS[s.ai_provider]) { aiProvider = s.ai_provider; renderAiProvider(); }
   } catch(e) {}
   _settingsSaved = true;
@@ -3340,14 +3050,13 @@ async function saveSettings() {
   showToast('Settings saved.', 'green');
 }
 
-// ── History ────────────────────────────────────────────────────────────────
+// ── History ──
 function reuseQuery(q) {
   document.getElementById('searchInput').value = q;
   runSearch();
 }
 function updateHistory(q) {
   const list = document.getElementById('historyList');
-  // A repeated search moves to the top rather than being listed twice.
   [...list.querySelectorAll('.history-item')].forEach(i => { if (i.dataset.query === q) i.remove(); });
   const item = document.createElement('div');
   item.className = 'history-item';
@@ -3358,29 +3067,26 @@ function updateHistory(q) {
   list.prepend(item);
 }
 
-// ── Three-dots menus ───────────────────────────────────────────────────────
+// ── Three-dots menus ──
 function toggleDotsMenu(id, event) {
   event.stopPropagation();
   const menu = document.getElementById(id);
   const isOpen = menu.classList.contains('open');
-  // close all menus first
   document.querySelectorAll('.dots-menu').forEach(m => m.classList.remove('open'));
   if (!isOpen) menu.classList.add('open');
 }
-// click anywhere else closes menus
 document.addEventListener('click', () => {
   document.querySelectorAll('.dots-menu').forEach(m => m.classList.remove('open'));
   document.querySelectorAll('.scihub-alts.open').forEach(m => m.classList.remove('open'));
 });
 
-// Reveal alternative Sci-Hub mirrors for one article card
+// ── Sci-Hub mirrors ──
 async function toggleScihubAlts(event, idx) {
   event.stopPropagation();
   event.preventDefault();
   const menu = document.getElementById('scihub_alts_' + idx);
   if (!menu) return;
-  // In the iOS app: the system's action sheet, not the page's card (his ask,
-  // 21 Oct: everything as Liquid Glass). undefined: it could not show.
+  // iOS: the system's action sheet; undefined means it could not show.
   const native = globalThis.__msNative;
   if (native && native.choose) {
     const items = [...menu.querySelectorAll('.scihub-alt-item')];
@@ -3391,12 +3097,11 @@ async function toggleScihubAlts(event, idx) {
     if (i !== undefined) { if (i !== null && items[i]) items[i].click(); return; }
   }
   const wasOpen = menu.classList.contains('open');
-  // close any other open ones
   document.querySelectorAll('.scihub-alts.open').forEach(m => m.classList.remove('open'));
   if (!wasOpen) menu.classList.add('open');
 }
 
-// ── Delete individual recent query ─────────────────────────────────────────
+// ── Clearing recent and saved searches ──
 function deleteRecent(q, event) {
   event.stopPropagation();
   const list = document.getElementById('historyList');
@@ -3428,12 +3133,12 @@ async function clearAllSaved() {
   showToast('All saved searches removed', '');
 }
 
-// ── Saved searches ─────────────────────────────────────────────────────────
+// ── Saved searches ──
 async function saveCurrentSearch() {
   if (!lastSearchParams) { fail('Run a search first.'); return; }
   const said = describeSearch(lastSearchParams);
   const name = await ask({title: 'Name this saved search', input: said, okLabel: 'Save'});
-  if (name === null) return;   // cancelled
+  if (name === null) return;
   const payload = {...lastSearchParams, name: name.trim() || said};
   const res  = await fetch('/saved', {
     method: 'POST',
@@ -3462,7 +3167,6 @@ function renderSaved(items) {
 }
 
 function runSaved(s) {
-  // Restore all parameters then search
   document.getElementById('searchInput').value = s.query;
   document.getElementById('maxResults').value  = s.max_results || 10;
   document.getElementById('yearFrom').value    = s.year_from || '';
@@ -3470,11 +3174,9 @@ function runSaved(s) {
   document.getElementById('strictToggle').checked = (s.strict !== false);
   setPerson('author', s.author || null);
   setPerson('institution', s.institution || null);
-  // Restore sort mode (defaults to relevance for older saved searches)
   setSortMode(s.sort === 'date' ? 'date' : 'relevance', true);
   updateQueryHint();
 
-  // Restore database selection
   document.querySelectorAll('.db-item').forEach(item => {
     const on = (s.sources || []).includes(item.dataset.db);
     item.classList.toggle('checked', on);
@@ -3491,18 +3193,15 @@ async function deleteSaved(id, event) {
   showToast('Saved search removed', '');
 }
 
-// ── MeSH ──────────────────────────────────────────────────────────────────
+// ── MeSH ──
 function useMesh(term) {
   document.getElementById('searchInput').value = term;
   updateQueryHint();
   showToast('Search box updated. Press Search to run it.', '');
 }
 
-// ── Helpers ────────────────────────────────────────────────────────────────
-// The AI answers in Markdown. Shown raw, every heading arrived as "# …" and
-// every emphasis as "**…**" (found on the live walk, 19 Sep). This renders the
-// small subset it uses, AFTER escaping, so the text can never inject markup:
-// headings, bold, italics, inline code, bullet and numbered lists, paragraphs.
+// ── Helpers ──
+// Markdown is rendered after escaping, so AI text can never inject markup.
 function renderMd(src) {
   const inline = t => t
     .replace(/`([^`]+)`/g, '<code>$1</code>')
@@ -3516,7 +3215,6 @@ function renderMd(src) {
   for (const raw of escHtml(src || '').split('\n')) {
     const line = raw.trimEnd();
     let m;
-    // A fenced block is kept as typed: it is usually a search string to copy.
     if (/^\s*```/.test(line)) {
       if (fence) flushFence(); else { flushPara(); flushList(); fence = []; }
       continue;
@@ -3538,13 +3236,11 @@ function renderMd(src) {
     }
   }
   flushPara(); flushList();
-  if (fence) flushFence();          // an answer cut off inside a fence
+  if (fence) flushFence();
   return out.join('');
 }
-// Keep the raw text beside the rendering, so streamed chunks append to it.
 function setMd(el, text) { el._raw = text; el.innerHTML = renderMd(text); }
 
-// One of the drawn line icons in the page's <svg> sprite.
 function ico(name) { return `<svg class="ico" aria-hidden="true"><use href="#i-${name}"/></svg>`; }
 
 function setStatus(state, text) {
@@ -3553,37 +3249,23 @@ function setStatus(state, text) {
   document.getElementById('statusText').textContent = text;
 }
 
-// ── Overlays ───────────────────────────────────────────────────────────────
-// A dialog arrives and leaves along the same path (a short rise and fade, no
-// overshoot), and does not move at all for someone whose system asks for
-// reduced motion. Web Animations API, no library.
+// ── Overlays ──
 const _reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 const _EASE = 'cubic-bezier(0.2, 0, 0, 1)';
 function _panelOf(overlay) { return overlay.firstElementChild; }
 
-// ON A PHONE UNDER THE NATIVE CHROME (the iOS app), whatever a tab opens is
-// a screen, and it comes and goes as the system's sheets do: up from the
-// bottom on the system's curve, and down again. The desktop keeps its fade
-// and settle. Transform only, and nothing scaled: a scale on a sheet of
-// glass re-blurs the page behind on every frame, which is what he saw as
-// rough and bumpy (19 Oct); the native bars fade over the same time
-// (chrome.py).
+// On a phone under the native chrome screens slide. Transform only: a scale
+// re-blurs the page behind on every frame.
 const _sheetsSlide = () => document.documentElement.classList.contains('native-chrome') &&
                            window.matchMedia('(max-width: 700px)').matches;
-// On an iPad under the native chrome the sheets and panels are centred by a
-// transform (touch.css), which an animated transform would replace while it
-// runs: they fade instead (the sweep, 20 Oct).
+// On an iPad touch.css centres by a transform an animation would replace: these fade instead.
 const _sheetsCentred = () => document.documentElement.classList.contains('native-chrome') &&
                              !window.matchMedia('(max-width: 700px)').matches;
 const _SHEET_EASE = 'cubic-bezier(0.32, 0.72, 0, 1)';
-// Out: shorter, and quickening as it leaves, as the system's sheets do. On
-// the rising curve it crawled the last stretch, and the X and the bars
-// waited for it (too slow, his phone, 21 Oct).
+// Quickens as it leaves: the X and the bars wait for it.
 const _SHEET_OUT_EASE = 'cubic-bezier(0.4, 0, 1, 1)';
 const _SHEET_IN = 480, _SHEET_OUT = 240;
-// .sliding while a screen moves: its scroll-edge mask (touch.css) moves with
-// it, and mid-slide that clear band showed the page's chips through the
-// rising screen (21 Oct); it comes back once the screen has settled.
+// .sliding drops the scroll-edge mask (touch.css), whose clear band shows the page through mid-slide.
 function _sliding(el, a) {
   el.classList.add('sliding');
   const done = () => el.classList.remove('sliding');
@@ -3592,7 +3274,7 @@ function _sliding(el, a) {
   return a;
 }
 function _sheetIn(el) {
-  el.classList.remove('closing');     // see _sheetOut
+  el.classList.remove('closing');
   if (_reduceMotion.matches || !el.animate) return null;
   if (_sheetsSlide()) return _sliding(el, el.animate([{transform: 'translateY(100%)'}, {transform: 'none'}],
                                                      {duration: _SHEET_IN, easing: _SHEET_EASE}));
@@ -3608,13 +3290,8 @@ function _sheetOut(el) {
     : _sheetsCentred() ? el.animate([{opacity: 1}, {opacity: 0}], {duration: 160, easing: _EASE})
     : el.animate([{opacity: 1, transform: 'none'},
                   {opacity: 0, transform: 'translateY(8px) scale(0.985)'}], {duration: 160, easing: _EASE});
-  // .closing while it leaves: the iOS app's chrome counts it gone at once,
-  // so the X and the bars change over WITH the sheet, not after it. It stays
-  // once the sheet is gone, until _sheetIn opens it again: taken off as the
-  // slide finished, it went a moment before the caller's onfinish closed the
-  // sheet, the page reported the sheet open again for that moment, and the
-  // bars came back, went and came back — the flinch on every close (his
-  // phone, 21 Oct). A slide turned round (cancelled) takes it off.
+  // .closing: the iOS chrome counts it gone at once. It stays until _sheetIn reopens it: taken off
+  // sooner, the sheet briefly counts as open and the bars flicker.
   el.classList.add('closing');
   a.addEventListener('cancel', () => el.classList.remove('closing'));
   return a;
@@ -3645,16 +3322,13 @@ function closeOverlay(id) {
   ov._closing = true;
   ov.animate([{opacity: 1}, {opacity: 0}], {duration: _sheetsSlide() ? _SHEET_OUT : 160, easing: 'linear'});
   _sheetOut(panel).onfinish = () => {
-    if (!ov._closing) return;      // opened again meanwhile
+    if (!ov._closing) return;
     ov._closing = false;
     ov.classList.remove('open');
   };
 }
 
-// ── Dock panels ────────────────────────────────────────────────────────────
-// A panel opens from its trigger (top bar → drops down, dock → rises up),
-// centred on it and scaled from it, so where it came from stays obvious.
-// One panel at a time; a click elsewhere, Escape, or the trigger closes it.
+// ── Dock panels ──
 function _openPanel() { return document.querySelector('.dock-panel:not([hidden])'); }
 
 function togglePanel(id, trigger) {
@@ -3680,13 +3354,13 @@ function togglePanel(id, trigger) {
     else panel.animate([{opacity: 0, transform: 'scale(0.96)'}, {opacity: 1, transform: 'none'}],
                        {duration: 200, easing: _EASE});
   }
-  if (id === 'panelAI') { loadUsage(); return; }   // nothing to type first: no focus
+  if (id === 'panelAI') { loadUsage(); return; }
   const first = panel.querySelector('input, select, button, [tabindex]');
   if (first && fromTop === false) setTimeout(() => first.focus({preventScroll: true}), 30);
 }
 
 function closePanels(instant) {
-  // A panel still fading out goes at once: one panel at a time.
+  // One panel at a time: one still fading goes at once.
   document.querySelectorAll('.dock-panel').forEach(p => {
     if (p._closing) { p.getAnimations().forEach(a => a.cancel()); p._closing = false; p.hidden = true; }
   });
@@ -3702,7 +3376,6 @@ function closePanels(instant) {
   a.onfinish = () => { if (panel._closing) { panel._closing = false; panel.hidden = true; } };
 }
 
-// A click outside the open panel (and outside the bar that opened it) closes it.
 document.addEventListener('mousedown', e => {
   const panel = _openPanel();
   if (!panel) return;
@@ -3710,12 +3383,8 @@ document.addEventListener('mousedown', e => {
   closePanels();
 });
 
-// Closes the top-most open dialog or the PDF viewer (the last one in the page
-// order), and only that one: an error raised over Settings closes, Settings
-// stays. Says whether it closed anything. Escape uses it, and so does closing
-// the window: the PDF viewer is a panel inside the MedSearch window, so the
-// window's red button and ⌘W were hiding the whole app when the user meant to
-// close the PDF (24 Sep). statusbar.py now asks this first.
+// Top-most only; returns whether it closed anything. statusbar.py asks this before
+// hiding the window.
 function closeTopDialog() {
   const open = [...document.querySelectorAll('.modal-overlay.open, .pdf-overlay.open')];
   const top = open[open.length - 1];
@@ -3730,8 +3399,6 @@ function closeTopDialog() {
   return true;
 }
 
-// Escape closes the top-most open dialog (see closeTopDialog). With no dialog
-// open, it closes the open panel, or else the synthesis sheet.
 document.addEventListener('keydown', e => {
   if (e.key !== 'Escape') return;
   const dialogOpen = !!document.querySelector('.modal-overlay.open, .pdf-overlay.open');
@@ -3740,15 +3407,8 @@ document.addEventListener('keydown', e => {
   if (!dialogOpen && synthesisOpen) { e.preventDefault(); closeSynthesis(); }
 });
 
-// ask({title, text, input, okLabel, danger}) → Promise. With `input` (the
-// starting value) it resolves to the typed text, else to true; Cancel,
-// Escape or a click outside resolve to null.
-//
-// IN THE iOS APP both are the system's own alert (his ask, 20 Oct: errors and
-// warnings as Liquid Glass popups, not whole screens): the shell's bridge
-// (ios/src/medsearch/shell.py) puts window.__msNative in the page, and these
-// hand it the words. Everywhere else, and if the bridge cannot, the page's
-// own dialogs below.
+// Resolves to the typed text (with `input`) or true; null when dismissed.
+// iOS: window.__msNative (shell.py) shows the system's alert; else the page's own dialog.
 let _askResolve = null, _askReturnFocus = null;
 function ask(o) {
   const native = globalThis.__msNative;
@@ -3780,8 +3440,6 @@ function closeAsk(confirmed) {
   if (res) res(confirmed ? (hasInput ? document.getElementById('askInput').value : true) : null);
 }
 
-// Settings ▸ Uninstall MedSearch: asks first, in the danger colour; then the
-// app removes its login item, quits, and its files go to the Trash.
 async function uninstallMedSearch() {
   const win = !!MS.onWindows;
   const yes = await ask({
@@ -3847,11 +3505,8 @@ function escHtml(s) {
     .replace(/"/g,'&quot;').replace(/'/g,'&#39;');
 }
 function escAttr(s) {
-  // Used inside single-quoted JS string literals in onclick="..." handlers.
-  // Escape backslashes first, then quotes and newlines, to avoid breakout.
-  // The & first: the HTML parser decodes character references inside the
-  // attribute before the script runs, so a title holding a literal "&#39;"
-  // came out as a quote and ended the string (found in the sweep, 20 Oct).
+  // For JS strings inside onclick="...". & first: the HTML parser decodes references before
+  // the script runs, so a literal "&#39;" would end the string and break out.
   return String(s)
     .replace(/&/g, '&amp;')
     .replace(/\\/g, '\\\\')
@@ -3861,7 +3516,7 @@ function escAttr(s) {
     .replace(/\r/g, '');
 }
 
-// ── Keyboard shortcut ──────────────────────────────────────────────────────
+// ── Keyboard shortcut ──
 document.addEventListener('keydown', e => {
   if ((e.metaKey || e.ctrlKey) && e.key === 'k') {
     e.preventDefault();

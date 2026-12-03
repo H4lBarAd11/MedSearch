@@ -4,20 +4,8 @@
 #
 #   MEDSEARCH_TEAM=<team id> packaging/sign-mac.sh [dist/MedSearch.app]
 #
-# WHY. The iPhone app keeps its API keys as iCloud Keychain items; a Mac app
-# may share them only if it is signed by the same team with the
-# keychain-access-groups entitlement, and that entitlement needs a
-# provisioning profile. Xcode makes one ("Mac Team Provisioning Profile:
-# com.halbarad.medsearch") when it builds the probe in packaging/macsign,
-# and this script embeds it in the real app and signs the app to match.
-# The public download is not signed this way (that takes a paid Developer ID;
-# a personal team's profile lasts seven days and is renewed by building the
-# probe again, which this script does when the profile is missing or has a
-# day left). Without the signature MedSearch keeps its keys in the login
-# keychain as before (secrets_store.py).
-#
-# Needs: Xcode with the Apple ID signed in (its Personal Team is the team),
-# Briefcase for the probe (BRIEFCASE names it; default ios/.venv/bin/briefcase).
+# iCloud Keychain needs an entitlement and a profile, which Xcode makes from packaging/macsign (seven days).
+# Needs Xcode signed in to an Apple ID, and Briefcase (BRIEFCASE; default ios/.venv/bin/briefcase).
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -31,14 +19,14 @@ PROBE="$ROOT/packaging/macsign"
 
 [ -d "$APP" ] || { echo "no app at $APP (packaging/build-mac.sh first)"; exit 1; }
 
-profile_for() {           # the newest profile Xcode made for the bundle, if any
+profile_for() {           # the newest
   ls -t "$PROFILES"/*.provisionprofile 2>/dev/null | while read -r f; do
     if [ "$(security cms -D -i "$f" 2>/dev/null | plutil -extract Name raw - 2>/dev/null)" = "Mac Team Provisioning Profile: $BUNDLE" ]; then
       echo "$f"; return
     fi
   done
 }
-profile_valid() {         # not run out
+profile_valid() {
   local exp; exp="$(security cms -D -i "$1" 2>/dev/null | plutil -extract ExpirationDate raw - 2>/dev/null)"
   [ -n "$exp" ] || return 1
   [ "$(date -j -u -f "%Y-%m-%dT%H:%M:%SZ" "$exp" "+%s" 2>/dev/null || echo 0)" -gt "$(date +%s)" ]
@@ -51,8 +39,7 @@ profile_fresh() {         # more than a day left
 }
 
 PROFILE="$(profile_for || true)"
-# MEDSEARCH_RENEW=1: ask Xcode again even with a day or more left (the
-# renewal automation does, about a day before the profile runs out).
+# MEDSEARCH_RENEW=1: ask Xcode again even with a day or more left.
 if [ -z "$PROFILE" ] || [ "${MEDSEARCH_RENEW:-0}" = 1 ] || ! profile_fresh "$PROFILE"; then
   echo "Making the provisioning profile (the probe in packaging/macsign)..."
   [ -x "$BRIEFCASE" ] || { echo "no Briefcase at $BRIEFCASE (BRIEFCASE=...)"; exit 1; }
@@ -62,13 +49,12 @@ if [ -z "$PROFILE" ] || [ "${MEDSEARCH_RENEW:-0}" = 1 ] || ! profile_fresh "$PRO
     CODE_SIGN_IDENTITY="$IDENTITY" MACOSX_DEPLOYMENT_TARGET=12.0 build 2>&1 | grep -E "error:|BUILD" || true
   PROFILE="$(profile_for || true)"
   [ -n "$PROFILE" ] || { echo "Xcode made no profile for $BUNDLE under team $TEAM"; exit 1; }
-  # A failed probe build leaves the old profile as the newest: never sign
-  # with one that has run out (the app would then refuse to open).
+  # A failed probe build leaves the old profile: an expired one would stop the app opening.
   profile_valid "$PROFILE" || { echo "Xcode could not renew the profile, and the one it has has run out"; exit 1; }
 fi
 echo "Profile: $(basename "$PROFILE"), expires $(security cms -D -i "$PROFILE" | plutil -extract ExpirationDate raw -)"
 
-ENT="$(mktemp -t medsearch-entitlements)"   # the file mktemp made, so the trap removes it
+ENT="$(mktemp -t medsearch-entitlements)"
 trap 'rm -f "$ENT"' EXIT
 cat > "$ENT" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -82,8 +68,7 @@ PLIST
 
 cp "$PROFILE" "$APP/Contents/embedded.provisionprofile"
 
-# Inside out: every Mach-O the bundle carries, then the frameworks, then
-# the app itself with the entitlements (only the app needs them).
+# Inside out; only the app needs the entitlements.
 MAIN="$APP/Contents/MacOS/$(basename "$APP" .app)"
 find "$APP/Contents" -type f ! -path "$MAIN" | while read -r f; do
   case "$(file -b "$f")" in Mach-O*) codesign --force --sign "$IDENTITY" "$f" 2>/dev/null || true;; esac

@@ -1,13 +1,6 @@
 # MedSearch — build both installers, check them, and publish them as a Release.
 # Copyright 2026 Riccardo Nevoso. Licensed under the Apache License, Version 2.0.
-#
-# A push to main that changes VERSION publishes Release v<VERSION> (his choice,
-# 30 Sep): the tests on both systems, the Mac's universal .dmg and Windows'
-# Setup, each installed and started once, and only then the Release. Installed
-# copies of MedSearch are offered a version once its Release exists.
-#
-# Run by hand (Actions ▸ Release ▸ Run workflow, or `gh workflow run release.yml`)
-# it builds and checks without publishing, unless "publish" is ticked.
+# A push to main that changes VERSION publishes a Release; run by hand, only with "publish" ticked.
 name: Release
 
 on:
@@ -29,9 +22,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  # The Python inside both apps. python.org's for the Mac: its builds hold
-  # Intel and Apple silicon code and run from macOS 11 (Homebrew's need the
-  # macOS they were built on).
+  # python.org's Python on the Mac: universal, and runs from macOS 11.
   PYTHON_SERIES: "3.13"
 
 jobs:
@@ -125,10 +116,7 @@ jobs:
           if-no-files-found: ignore
 
   windows:
-    # x64, and arm64 for Windows on ARM. clr-loader (0.3.1) has its .NET
-    # Framework loader for amd64 and x86 only, so the ARM build starts .NET's
-    # Desktop Runtime itself (app.py, _start_dotnet_on_arm); its Setup installs
-    # that runtime where it is missing.
+    # clr-loader 0.3.1 has no .NET Framework loader for arm64, so that build uses the Desktop Runtime.
     strategy:
       fail-fast: false
       matrix:
@@ -154,13 +142,8 @@ jobs:
           python -m pip install --quiet --upgrade pip
           python -m pip install --quiet -r requirements-dev.txt pyinstaller pillow
 
-      # pywebview 6.2.1 can't draw a window on .NET (CoreCLR), the only .NET
-      # Windows on ARM has: its folder dialog reaches into .NET Framework's
-      # internals as its module loads, and its WebView2 assemblies are built for
-      # .NET Framework (dry run 39734722068, 22 Oct). Its main branch fixed both
-      # (r0x0r/pywebview#1832, 19 Oct), not yet in a release: the ARM build
-      # takes that commit, the Mac and x64 builds keep the release. Move this
-      # to the first release that has it.
+      # pywebview 6.2.1 cannot draw a window on CoreCLR, the only .NET on Windows ARM.
+      # Move to the first release with the fix (r0x0r/pywebview#1832).
       - name: pywebview with its .NET fix (ARM)
         if: matrix.arch == 'arm64'
         run: |
@@ -188,9 +171,7 @@ jobs:
           $V = (Get-Content VERSION -Raw).Trim()
           New-Item -ItemType Directory -Force shots | Out-Null
           Add-Type -AssemblyName System.Windows.Forms, System.Drawing
-          # Windows' own screen copy with CAPTUREBLT: without it a copy leaves out
-          # see-through (layered) windows, and the splash is one. .NET's
-          # CopyFromScreen refuses that flag, so the copy is made here.
+          # CAPTUREBLT, or the copy leaves out layered windows; .NET's CopyFromScreen refuses that flag.
           Add-Type -TypeDefinition @"
           using System;
           using System.Runtime.InteropServices;
@@ -243,9 +224,7 @@ jobs:
           foreach ($t in 1, 2, 3) {
             Start-Sleep 1; try { Shot "windows-splash-$($t)s" } catch { Write-Warning "no screenshot: $_" }
           }
-          # When MedSearch doesn't come up: what it wrote, and whether this PC
-          # has Edge's web engine (the ARM run once waited 20 min on a /ping
-          # that never answered, with no limit on the request).
+          # What to show when MedSearch does not come up.
           function Explain($why) {
             Write-Host "---- medsearch.log"
             Get-Content "$h\.medsearch\medsearch.log" -Encoding utf8 -ErrorAction SilentlyContinue | Write-Host
@@ -284,8 +263,7 @@ jobs:
           Write-Host "a PubMed search found: $found"
           if (-not ([int]$found -gt 0)) { throw "A PubMed search through MedSearch found nothing" }
 
-          # The window comes once the page is ready and the splash has handed
-          # over, which a cold machine can take a while to reach.
+          # A cold machine can take a while.
           $w = $null
           for ($i = 0; $i -lt 40 -and -not $w; $i++) {
             $w = Get-Process MedSearch -ErrorAction SilentlyContinue |
@@ -305,9 +283,7 @@ jobs:
             throw "MedSearch's window reaches past the screen"
           }
 
-          # The close button hides the window by the clock and MedSearch goes on
-          # running. It is the window menu's Close (SC_CLOSE), which Windows
-          # reports as the user's; a bare WM_CLOSE is Task Manager's, below.
+          # SC_CLOSE is the user's close; a bare WM_CLOSE reports as Task Manager's.
           $hwnd = $w.MainWindowHandle
           function CloseButton { [void][Grab]::PostMessage($hwnd, 0x0112, [IntPtr]0xF060, [IntPtr]::Zero) }
           function Shown { [bool](Get-Process MedSearch -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle -eq "MedSearch" }) }
@@ -317,11 +293,8 @@ jobs:
           $hidden = -not (Shown)
           Write-Host "after the close button: running $alive, hidden $hidden"
 
-          # An update: the same Setup run quietly with /RELAUNCH=1, as the in-app
-          # update runs it. It must close MedSearch cleanly (the Restart Manager
-          # asks it to end, as Windows shutting down does), install, and open it
-          # again.
-          # Setup itself only: -Wait would also wait for the MedSearch it reopens.
+          # The Restart Manager closes MedSearch, as at shutdown.
+          # Setup only: -Wait would also wait for the MedSearch it reopens.
           $setup2 = Start-Process $SetupExe -PassThru `
                       -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/RELAUNCH=1'
           $null = $setup2.Handle

@@ -1,8 +1,4 @@
-"""The six sources added in 2.1: OpenAlex, Europe PMC, Crossref, IEEE Xplore,
-Semantic Scholar and CORE. What each is asked, how its answer is read, what it
-says when it refuses, and that the window, the menus and Settings know every
-source. The answers are shaped like the real ones (recorded 2 October 2026,
-trimmed, with placeholder names); nothing reaches the network."""
+"""The answers are shaped like the services' real ones, with placeholder names."""
 import json
 import re
 import urllib.parse
@@ -35,8 +31,6 @@ class Calls(list):
 
 @pytest.fixture
 def answer(monkeypatch, no_enrich):
-    """answer(body, status) makes every call answer that, and returns the
-    list of calls made (url, headers, data)."""
     calls, state = Calls(), {"answer": (None, 0)}
 
     def fetch_json(url, headers=None, timeout=None, error_body=False, data=None, retry=True):
@@ -57,7 +51,7 @@ def answer(monkeypatch, no_enrich):
     return set_answer
 
 
-# ── OpenAlex ────────────────────────────────────────────────────────────────
+# ── OpenAlex
 
 OPENALEX_WORK = {
     "id": "https://openalex.org/W1",
@@ -150,7 +144,7 @@ def test_openalex_looks_dois_up_in_one_free_call(answer):
     assert "search" not in calls.params() and len(arts) == 1
 
 
-# ── Europe PMC ──────────────────────────────────────────────────────────────
+# ── Europe PMC
 
 EPMC_MEDLINE = {
     "id": "111", "source": "MED", "pmid": "111", "pmcid": "PMC9", "isOpenAccess": "Y",
@@ -215,7 +209,7 @@ def test_a_europe_pmc_refusal_says_what_it_said(answer):
         A.search_europepmc("glioma ((", 10, None, None)
 
 
-# ── Crossref ────────────────────────────────────────────────────────────────
+# ── Crossref
 
 def test_crossref_asks_for_papers_and_books_with_years_order_and_offset(answer):
     A.CONFIG["unpaywall_email"] = "someone@example.org"
@@ -230,7 +224,7 @@ def test_crossref_asks_for_papers_and_books_with_years_order_and_offset(answer):
     assert (p["query"], p["rows"], p["offset"], p["sort"], p["order"]) == \
         ("glioma", "10", "30", "published", "desc")
     assert {"abstract", "ISBN", "publisher", "publisher-location", "editor"} <= set(p["select"].split(","))
-    assert "institution" not in p["select"].split(",")     # Crossref refuses it in a search
+    assert "institution" not in p["select"].split(",")  # Crossref refuses it in a search
     assert "mailto:someone@example.org" in calls[-1]["headers"]["User-Agent"]
     assert total == 99 and (arts[0]["doi"], arts[0]["cited_by"], arts[0]["year"]) == ("10.1000/c.1", 7, "2020")
 
@@ -241,7 +235,7 @@ def test_a_crossref_refusal_says_what_it_said(answer):
         A.search_crossref("glioma", 10, None, None)
 
 
-# ── IEEE Xplore ─────────────────────────────────────────────────────────────
+# ── IEEE Xplore
 
 IEEE_RECORD = {
     "doi": "10.1109/x.1", "title": "Decoding speech from <i>cortex</i>",
@@ -296,7 +290,7 @@ def test_ieee_is_asked_only_about_its_own_dois(answer):
         A.ieee_by_dois(["10.1000/other"])
 
 
-# ── Semantic Scholar ────────────────────────────────────────────────────────
+# ── Semantic Scholar
 
 S2_PAPER = {
     "paperId": "abc", "title": "A meta-analysis of awake surgery", "year": 2023,
@@ -364,15 +358,14 @@ def test_a_refused_semantic_scholar_key_says_so_and_why_it_may_have_gone(answer,
     calls = answer({"message": "Forbidden"}, 403)
     with pytest.raises(RuntimeError, match="did not accept the API key \\(403\\).*about 60 days"):
         A.search_semantic_scholar("glioma", 10, None, None)
-    assert len(calls) == 1                                   # a refused key is not asked again
+    assert len(calls) == 1
 
 
 def _busy_then(monkeypatch, statuses):
-    """Semantic Scholar answers each status in turn, then 200; returns the
-    waits slept and whether each call let http_get retry on its own."""
+    """Returns the waits slept, and whether each call let http_get retry."""
     waits, retried, answers = [], [], list(statuses)
     monkeypatch.setattr(A.time, "sleep", waits.append)
-    monkeypatch.setattr(A.random, "uniform", lambda a, b: b)          # the longest wait
+    monkeypatch.setattr(A.random, "uniform", lambda a, b: b)
 
     def fetch_json(url, headers=None, timeout=None, error_body=False, data=None, retry=True):
         retried.append(retry)
@@ -386,8 +379,8 @@ def _busy_then(monkeypatch, statuses):
 def test_semantic_scholar_too_busy_is_asked_again_with_exponential_backoff(monkeypatch):
     waits, retried = _busy_then(monkeypatch, [429, 503, 429])
     assert A.search_semantic_scholar("glioma", 10, None, None) == ([], 0)
-    assert waits == [1.5, 3.0, 6.0]                 # 1, 2, 4 s, each plus up to half again
-    assert retried == [False] * 4                   # no second, quicker retry underneath
+    assert waits == [1.5, 3.0, 6.0]  # 1, 2, 4 s, each plus up to half again
+    assert retried == [False] * 4
 
 
 def test_semantic_scholar_still_busy_after_three_tries_says_so(monkeypatch):
@@ -397,7 +390,7 @@ def test_semantic_scholar_still_busy_after_three_tries_says_so(monkeypatch):
     assert len(waits) == 3 and len(retried) == 4
 
 
-# ── CORE ────────────────────────────────────────────────────────────────────
+# ── CORE
 
 CORE_WORK = {
     "title": "An  open thesis", "authors": [{"name": "Doe, J."}], "yearPublished": 2019,
@@ -445,7 +438,7 @@ def test_core_busy_without_a_key_says_what_a_key_does(answer):
         A.search_core("glioma", 10, None, None)
 
 
-# ── Search by DOI ───────────────────────────────────────────────────────────
+# ── Search by DOI
 
 def _asking(asked):
     def fn(query, max_r, y_from, y_to, **kw):
@@ -493,7 +486,7 @@ def test_a_ticked_crossref_is_asked_once_and_still_reports_unknown_dois(client, 
     assert len(missing) == 1 and missing[0]["count"] == 1 and "10.1000/typo" in missing[0]["text"]
 
 
-# ── Keys: without one the source says so; Settings keeps them ───────────────
+# ── Keys: without one the source says so; Settings keeps them
 
 @pytest.mark.parametrize("key, name", [("ieee", "an IEEE Xplore"),
                                        ("semanticscholar", "a Semantic Scholar")])
@@ -538,7 +531,7 @@ def test_a_keyed_database_is_ticked_at_start_only_with_its_key(client, auth):
     assert re.findall(r'class="db-item checked" data-db="([a-z]+)"', html) == ["pubmed", "openalex", "ieee"]
 
 
-# ── Every source is known everywhere it is listed ───────────────────────────
+# ── Every source is known everywhere it is listed
 
 def test_every_source_is_in_the_panel_the_chip_and_the_menus():
     html = (ROOT / "templates" / "index.html").read_text(encoding="utf-8")
@@ -564,11 +557,11 @@ def test_every_keyed_source_has_its_prompt_badge_and_settings_field():
         assert re.search(rf"^  {k}: \{{", info, re.M), k
         assert f'id="badge_{k}"' in html
     for secret in A.SECRET_KEYS:
-        assert re.search(rf"{secret}:\s+'set_\w+'", js), secret                    # loaded
-        assert re.search(rf"{secret}:\s+document\.getElementById\('set_\w+'\)", js), secret  # saved
+        assert re.search(rf"{secret}:\s+'set_\w+'", js), secret
+        assert re.search(rf"{secret}:\s+document\.getElementById\('set_\w+'\)", js), secret
 
 
-# ── Google Scholar: opened, not asked ───────────────────────────────────────
+# ── Google Scholar: opened, not asked
 
 def test_the_scholar_button_sits_in_the_databases_panel_and_opens_a_window():
     html = (ROOT / "templates" / "index.html").read_text(encoding="utf-8")
@@ -576,16 +569,14 @@ def test_the_scholar_button_sits_in_the_databases_panel_and_opens_a_window():
     panel = re.search(r'<div class="dock-panel" id="panelSources".*?\n</div>', html, re.S).group(0)
     assert 'onclick="openGoogleScholar()"' in panel
     fn = re.search(r"\nfunction openGoogleScholar\(\) \{.*?\n\}", js, re.S).group(0)
-    assert "openInAppBrowser(scholarUrl(" in fn          # its own window, never the main one
-    # nothing to search for (no words, no author) is a popup, not a blank Scholar page
+    assert "openInAppBrowser(scholarUrl(" in fn
     assert re.search(r"if \(!q && !author\) \{\s*fail\(", fn)
-    assert "google" not in [k for k, *_ in A.SOURCES]      # not a source: nothing is merged from it
+    assert "google" not in [k for k, *_ in A.SOURCES]
 
 
 @pytest.mark.parametrize("retry, opened, waits", [(True, 2, [1.0]), (False, 1, [])])
 def test_the_quick_second_try_on_a_429_is_left_to_the_caller_when_asked(monkeypatch, retry, opened, waits):
-    """Semantic Scholar waits by its own rule (exponential backoff), so the
-    HTTP helper must not also try again a second later underneath it."""
+    """Semantic Scholar has its own backoff: http_get must not also retry underneath it."""
     import io
     import urllib.error
     tries, slept = [], []

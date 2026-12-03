@@ -1,5 +1,4 @@
-// Google Scholar is opened, not asked: the address that opens it with the
-// search box's text and the years from Options.
+// The address that opens Google Scholar.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { load } from "./load.mjs";
@@ -26,7 +25,7 @@ test("a half-typed year is left out rather than sent", () => {
   assert.equal(url.searchParams.has("as_yhi"), false);
 });
 
-// ── An author, in Scholar's own form ────────────────────────────────────────
+// ── An author, in Scholar's own form ──
 
 const { scholarAuthor, describeSearch } = load(["scholarAuthor", "describeSearch"]);
 const { scholarUrl: withAuthor } = load(["scholarAuthor", "scholarUrl"]);

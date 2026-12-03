@@ -1,10 +1,4 @@
-// The page's own logic: escaping, the Markdown the AI answers in, the citation
-// links, and the advanced-query detection.
-//
-//     node --test tests/js/*.test.js      (or just run the pytest suite)
-//
-// The one that matters most is renderMd: it is the only place where text from
-// the model becomes HTML in the page.
+// The page's own logic. renderMd is the only place where AI text becomes HTML in the page.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { load } from "./load.mjs";
@@ -12,7 +6,7 @@ import { load } from "./load.mjs";
 const { escHtml, escAttr, renderMd, linkifyCites, detectPowerQuery } =
   load(["escHtml", "escAttr", "renderMd", "linkifyCites", "detectPowerQuery"]);
 
-// ── Escaping ────────────────────────────────────────────────────────────────
+// ── Escaping ──
 
 test("escHtml neutralises every character that could open a tag", () => {
   assert.equal(escHtml(`<b>&"'`), "&lt;b&gt;&amp;&quot;&#39;");
@@ -21,16 +15,16 @@ test("escHtml neutralises every character that could open a tag", () => {
 });
 
 test("escAttr survives a title that would close the handler's string", () => {
-  // Article titles go into onclick="…('TITLE')" — a raw quote would end it.
+  // Titles go into onclick="…('TITLE')": a raw quote would end it.
   assert.equal(escAttr("it's"), "it\\'s");
   assert.equal(escAttr('a "quoted" title'), 'a &quot;quoted&quot; title');
   assert.equal(escAttr("back\\slash"), "back\\\\slash");
   assert.equal(escAttr("two\nlines"), "two lines");
 });
 
-// ── The Markdown the AI answers in ──────────────────────────────────────────
+// ── The Markdown the AI answers in ──
 
-// Any `<` that does not open one of the tags the renderer itself writes.
+// Any `<` that opens none of the renderer's own tags.
 const FOREIGN_TAG = /<(?!\/?(p|div|ul|ol|li|strong|em|code|pre|hr|span)\b)/;
 
 test("no input produces a tag the renderer did not write itself", () => {
@@ -47,7 +41,6 @@ test("no input produces a tag the renderer did not write itself", () => {
   for (const s of nasty) {
     const out = renderMd(s);
     assert.ok(!FOREIGN_TAG.test(out), `escaped output expected for ${s}: ${out}`);
-    // What was dangerous arrives as text: the angle brackets are entities.
     if (s.includes("<")) assert.match(out, /&lt;/);
   }
 });
@@ -66,7 +59,6 @@ test("headings, lists, emphasis and code come through", () => {
 test("a fenced block keeps its lines, for a query you copy", () => {
   assert.equal(renderMd("```\nglioma AND awake[tiab]\n```"),
     "<pre><code>glioma AND awake[tiab]</code></pre>");
-  // An answer cut off mid-fence still closes.
   assert.equal(renderMd("```\nunfinished"), "<pre><code>unfinished</code></pre>");
 });
 
@@ -83,7 +75,7 @@ test("nothing in, nothing out", () => {
   for (const empty of ["", null, undefined, "   \n  "]) assert.equal(renderMd(empty), "");
 });
 
-// ── Citations in the assistant's answers ────────────────────────────────────
+// ── Citations in the assistant's answers ──
 
 test("[n] becomes a link to that card, and only that", () => {
   const out = linkifyCites("Paper [2] says so.");
@@ -97,7 +89,7 @@ test("a citation written by the model cannot smuggle markup", () => {
   assert.match(out, /&lt;img/);
 });
 
-// ── Advanced query detection (mirrors the server's rule) ────────────────────
+// ── Advanced query detection (mirrors the server's rule) ──
 
 test("operators, field tags and phrases mean an advanced query", () => {
   for (const q of ["glioma AND awake", "a OR b", "a NOT b",
@@ -112,9 +104,7 @@ test("ordinary words are not an advanced query", () => {
   }
 });
 
-// ── Closing: the top dialog first, then the window ─────────────────────────
-// statusbar.py asks closeTopDialog() before hiding the window, so the PDF
-// viewer's natural close (red button, ⌘W) closes the viewer, not the app.
+// ── Closing: the top dialog first, then the window ──
 
 const { closeTopDialog } = load(["closeTopDialog"]);
 
@@ -168,9 +158,7 @@ test("a dialog it has no closer for is left alone and it says no", () => {
   });
 });
 
-// ── The PDF viewer's Save ───────────────────────────────────────────────────
-// A download link here showed the PDF in place of MedSearch's window (26 Sep):
-// Save now hands the bytes to MedSearch, which writes them to Downloads.
+// ── The PDF viewer's Save ──
 
 const { savePdf } = load(["savePdf"]);
 
@@ -213,8 +201,7 @@ test("a Save MedSearch refuses is said in a popup, not a toast", async () => {
   });
 });
 
-// The HTML parser decodes &#39; inside onclick="…" before the script runs, so
-// a title holding a literal "&#39;" must not come out as a closing quote.
+// The HTML parser decodes &#39; inside onclick="…" before the script runs.
 test("escAttr survives the attribute's own decoding: a literal entity stays text", () => {
   const out = escAttr("Parkinson&#39;s x');alert(1)//");
   const decoded = out.replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, "&");
@@ -224,9 +211,6 @@ test("escAttr survives the attribute's own decoding: a literal entity stays text
 });
 
 
-// The citation graph's outer row used to sit beyond the drawing's edges, so
-// on a phone the lines ran off both sides (20 Oct). Every node inside, wide
-// and narrow.
 test("every node of the citation graph is inside the drawing, wide and narrow", () => {
   const { buildCiteGraph } = load(["escHtml", "buildCiteGraph"]);
   const items = Array.from({length: 8}, (_, k) => ({year: 2000 + k}));

@@ -1,14 +1,7 @@
 # MedSearch — check that a built MedSearch.app runs on every Mac it is for.
 # Copyright 2026 Riccardo Nevoso. Licensed under the Apache License, Version 2.0.
-"""Every program and library inside the app must hold code for each kind of Mac
-(Intel and Apple silicon) and ask for no newer macOS than the oldest one served:
-the neurosurgery iMac is an Intel Mac on macOS 12. One file that does not is
-enough for the app to fail there, and nothing else would notice before it does.
-
-    python packaging/check_mac_app.py dist/MedSearch.app --archs x86_64 arm64 --min-macos 12.0
-
-Prints each file that falls short and exits 1; exits 0 when all of them pass.
-"""
+"""Checks that every binary in the app holds each architecture and runs on the oldest macOS served.
+python packaging/check_mac_app.py dist/MedSearch.app --archs x86_64 arm64 --min-macos 12.0"""
 from __future__ import annotations
 
 import argparse
@@ -17,7 +10,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-# The first four bytes of a Mach-O file, thin or universal, in either order.
+# Mach-O magic, thin or universal, in either byte order.
 _MAGIC = {bytes.fromhex(m) for m in ("feedface", "cefaedfe", "feedfacf", "cffaedfe",
                                      "cafebabe", "bebafeca", "cafebabf", "bfbafeca")}
 
@@ -35,8 +28,7 @@ def version(text: str) -> tuple:
 
 
 def minimum_macos(otool_output: str):
-    """The macOS a slice asks for, from `otool -l`: LC_BUILD_VERSION's minos,
-    or the older LC_VERSION_MIN_MACOSX's version. None if it names neither."""
+    """LC_BUILD_VERSION's minos, or the older LC_VERSION_MIN_MACOSX; None without either."""
     m = re.search(r"cmd LC_BUILD_VERSION\b.*?\n\s*minos (\S+)", otool_output, re.S) \
         or re.search(r"cmd LC_VERSION_MIN_MACOSX\b.*?\n\s*version (\S+)", otool_output, re.S)
     return m.group(1) if m else None

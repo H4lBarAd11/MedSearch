@@ -1,7 +1,4 @@
-// The dialog at the end of a search: the sources that failed, and the DOIs
-// nothing was found for.
-//
-//     node --test tests/js/*.test.js      (or just run the pytest suite)
+// The dialog at the end of a search. Run: node --test tests/js/*.test.js
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { load } from "./load.mjs";

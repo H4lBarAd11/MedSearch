@@ -1,7 +1,3 @@
-"""A search narrowed to an author or an institution: how a name is read, how
-each source is asked for it in its own syntax, the sources that can't and
-say so, the stream with an empty box, the suggestions while typing, and saved
-searches keeping both. Placeholder names only; nothing reaches the network."""
 import json
 import urllib.parse
 
@@ -10,8 +6,8 @@ import pytest
 import app as A
 from conftest import BASE, article, sse_events
 
-ORCID = "0000-0002-1825-0097"          # ORCID's own documentation example
-OPENALEX_GET = A._openalex_get         # the real one, for tests that fake the names lookup
+ORCID = "0000-0002-1825-0097"  # ORCID's own documentation example
+OPENALEX_GET = A._openalex_get  # the real one: fixtures replace it
 
 
 def picked_author(**kw):
@@ -21,7 +17,6 @@ def picked_author(**kw):
 
 @pytest.fixture
 def institution_names(monkeypatch):
-    """OpenAlex knows I900 by three names; every lookup is counted."""
     asked = []
 
     def get(path, params, missing=None, timeout=None):
@@ -51,12 +46,11 @@ def no_enrich(monkeypatch):
 
 
 class Asked(list):
-    """The URLs asked, and `reply[0]`: what every call answers."""
+    """The URLs asked; reply[0] answers every call."""
 
 
 @pytest.fixture
 def calls(monkeypatch, no_enrich):
-    """Every fetch_json / http_get answers `reply[0]`; returns the URLs asked."""
     asked, reply = Asked(), [({}, 200)]
 
     def fake(url, *a, **k):
@@ -75,7 +69,7 @@ def params(url):
     return dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(url).query))
 
 
-# ── Reading a name ──────────────────────────────────────────────────────────
+# ── Reading a name
 
 @pytest.mark.parametrize("name, parts", [
     ("Doe, Jane A.", ("Doe", "Jane A.")),
@@ -116,7 +110,7 @@ def test_a_typed_author_is_the_words_as_written():
 def test_a_picked_institution_goes_by_all_its_names_asked_once(institution_names):
     inst = A.people_filter(None, {"name": "Example University Hospital", "openalex": "I900"})
     assert inst["institution"]["names"] == ["Example University Hospital",
-                                            "Ospedale Universitario Esempio"]   # no acronym, no repeat
+                                            "Ospedale Universitario Esempio"]
     A.people_filter(None, {"name": "Example University Hospital", "openalex": "I900"})
     assert institution_names == ["/institutions/I900"]
 
@@ -134,13 +128,13 @@ def test_an_institution_openalex_cannot_describe_is_searched_by_its_name(monkeyp
     pick = {"name": "Example Hospital", "openalex": "I901"}
     inst = A.people_filter(None, pick)["institution"]
     assert inst["names"] == ["Example Hospital"] and "I901" not in A._INSTITUTION_NAMES
-    assert asked == [6]                       # every search waits for it: never long
+    assert asked == [6]  # seconds: every search waits for it
     clock[0] += 60
     A.people_filter(None, pick)
-    assert asked == [6]                       # a minute later it is not asked again
+    assert asked == [6]
     clock[0] += A._INSTITUTION_RETRY
     A.people_filter(None, pick)
-    assert asked == [6, 6]                    # after a few minutes it is
+    assert asked == [6, 6]
     A._INSTITUTION_UNKNOWN.clear()
 
 
@@ -159,7 +153,7 @@ def test_accents_and_hyphens_do_not_hide_an_author():
     assert A._wrote({"author_list": ["M García López"]}, au)
 
 
-# ── Each source, in its own syntax ──────────────────────────────────────────
+# ── Each source, in its own syntax
 
 def test_pubmed_by_name_or_orcid_and_by_each_name_of_the_place(calls, both):
     calls.reply[0] = ({"esearchresult": {"idlist": [], "count": "0"}}, 200)
@@ -203,7 +197,7 @@ def test_web_of_science_by_author_identifier_and_organisation(calls, both):
 
 
 def test_openalex_picked_is_exact_by_id_and_typed_is_by_the_printed_words(calls, both, monkeypatch):
-    monkeypatch.setattr(A, "_openalex_get", OPENALEX_GET)    # `both` faked it to name I900
+    monkeypatch.setattr(A, "_openalex_get", OPENALEX_GET)
     calls.reply[0] = ({"meta": {}, "results": []}, 200)
     A.search_openalex("glioma", 10, None, None, people=both)
     assert params(calls[0])["filter"] == ("authorships.author.id:A111,"
@@ -292,7 +286,7 @@ def test_a_source_that_keeps_no_institutions_says_so_and_asks_nothing(calls, fn,
     assert calls == []
 
 
-# ── The search stream ───────────────────────────────────────────────────────
+# ── The search stream
 
 def _fake_sources(monkeypatch, asked):
     def make(key):
@@ -324,8 +318,8 @@ def test_an_empty_box_with_an_author_lists_their_papers(client, auth, monkeypatc
     s2 = next(e for e in events if e["type"] == "source_done" and e["source"] == "Semantic Scholar")
     assert "can't be searched by author" in s2["note"]
     assert not any(e["type"] == "source_error" for e in events)
-    assert A.SESSION["query"] == "author: Jane Doe"     # what the AI and the export are told
-    assert A.SESSION["history"] == []                   # nothing to put back in the box
+    assert A.SESSION["query"] == "author: Jane Doe"
+    assert A.SESSION["history"] == []
 
 
 def test_an_empty_box_and_no_filter_is_still_refused(client, auth, monkeypatch):
@@ -344,8 +338,7 @@ def test_words_and_filters_are_described_and_the_words_kept_in_history(client, a
 
 
 def test_find_more_is_not_refused_when_openalex_answers_the_second_time(client, auth, monkeypatch):
-    """The names OpenAlex adds to a picked institution must not make "Find
-    more" think the search changed."""
+    """The names OpenAlex adds later must not look like a changed search."""
     _fake_sources(monkeypatch, [])
     A._INSTITUTION_NAMES.clear()
     A._INSTITUTION_UNKNOWN.clear()
@@ -393,7 +386,7 @@ def test_merged_search_takes_an_author_and_reports_who_could_not(monkeypatch):
     assert next(p for k, _q, p in asked if k == "pubmed")["author"]["family"] == "Doe"
 
 
-# ── Suggestions while typing ────────────────────────────────────────────────
+# ── Suggestions while typing
 
 def test_one_person_split_across_openalex_records_is_one_suggestion(client, auth, monkeypatch):
     seen = []
@@ -437,7 +430,7 @@ def test_suggestions_are_refused_for_anything_else_and_say_why_they_failed(clien
     assert client.get("/people/suggest?kind=author&q=jane", base_url=BASE).status_code == 403
 
 
-# ── Saved searches keep both ────────────────────────────────────────────────
+# ── Saved searches keep both
 
 def test_a_saved_search_keeps_the_author_and_institution_and_shows_them(client, auth):
     A.write_saved([])
@@ -462,7 +455,7 @@ def test_the_same_words_with_another_author_is_another_saved_search(client, auth
     assert [s["author"]["name"] for s in A.load_saved()] == ["Jane Doe", "Adam Doe"]
 
 
-# ── The window's wiring ─────────────────────────────────────────────────────
+# ── The window's wiring
 
 from pathlib import Path                                         # noqa: E402
 import re                                                        # noqa: E402
@@ -507,7 +500,7 @@ def test_typing_over_a_picked_name_makes_it_a_typed_one():
     listener = re.search(r"document\.querySelectorAll\('\.people-input'\)\.forEach.*?\n\}\);", JS, re.S).group(0)
     assert "people[kind] = text ? {name: text} : null;" in listener
     assert re.search(r"e\.key === 'Escape' && !list\.hidden\) \{\s*e\.preventDefault\(\); e\.stopPropagation\(\);",
-                     listener)     # Escape closes the list, not the whole Options panel
+                     listener)
 
 
 def test_typing_in_one_field_never_cancels_the_others_suggestions():

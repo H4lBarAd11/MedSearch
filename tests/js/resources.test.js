@@ -1,6 +1,4 @@
-// Library resources: the platforms a library subscribes to that no other app
-// can search, opened in a MedSearch window through the library, with the
-// search filled in; and their list in Settings.
+// Library resources: their Search buttons and their list in Settings.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { load } from "./load.mjs";
@@ -84,7 +82,6 @@ test("Settings: ticking, adding one's own, and refusing an address it can't use"
   assert.deepEqual(globalThis.resourceDraft.own, []);
 });
 
-// Save, with the page around it faked: what it sends and what it refuses.
 async function save(draft, typed) {
   const els = fakePage({...typed});
   const sent = [], fails = [];

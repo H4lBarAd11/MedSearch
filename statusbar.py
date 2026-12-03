@@ -1,49 +1,7 @@
 # MedSearch — the menu bar item.
 # Copyright 2026 Riccardo Nevoso. Licensed under the Apache License, Version 2.0.
-"""MedSearch's icon in the macOS menu bar, drawn by MedSearch itself.
-
-ONE APP, NOT TWO. This used to be a separate application (menubar.py, built with
-py2app). It was frozen at build time, so it never received an update and drifted
-away from the app it drove. It is now part of the main process: the same code, the
-same update, and no second thing to install.
-
-NATIVE, ON PURPOSE. A real NSStatusItem and NSMenu, with no custom colours or fonts,
-so the system draws them in its own style (Liquid Glass on Tahoe, the classic menu on
-older macOS). The app's own look stays in its window.
-
-CLOSING THE WINDOW HIDES IT (his choice, 19 Sep). MedSearch keeps running in the
-menu bar, ready for a quick search. While the window is hidden, the Dock icon goes
-away too, as it does for any menu bar app. Quitting (the menu's Quit, ⌘Q, the Dock,
-logging out) still quits, see `closing` below. With the PDF viewer or a dialog open
-in the page, closing closes that instead and the window stays (his choice, 24 Sep).
-
-WHEN THE ICON DISAPPEARS IT IS USUALLY STILL THERE (measured 20 Sep, on a MacBook Air
-with a notch). An item macOS has no room for is simply never placed: it keeps its
-button, keeps its window, keeps answering `isVisible` with true and keeps its length.
-The only thing that gives it away is that it sits at x=0. Filling the bar with 26 items
-and reading them back is what showed this — eleven were placed, fifteen sat at x=0, and
-every one of them called itself visible. That is why `_x` is logged: it is the single
-number that separates "it was never given a place" from "it had one and lost it".
-
-AND AN ITEM REFUSED AT BIRTH IS REFUSED FOR GOOD. macOS never comes back to it: the bar
-can empty completely and the item stays at x=0 for the life of the app. This is what was
-actually happening — quitting MedSearch and starting it again immediately means the new
-copy asks for a slot while the old copy still holds one, is refused, and never shows an
-icon again however long it runs. So the item asks once more, up to `_REBUILD_LIMIT`
-times, and a new item does get a place: reproduced 20 Sep against a deliberately
-saturated bar, refused four times, and placed three seconds after a slot came free.
-
-`setAutosaveName_` is a smaller thing alongside: an item with a name is put back where it
-was last left, so a place he ⌘-drags it to stays his, across relaunches and rebuilds.
-
-THE ACTIVATION POLICY is set in one place (`_set_policy`) and never set to what it
-already is. That is tidiness rather than a cure: it was the first suspect and it was
-wrong, and the window being hidden or shown is checked in the same breath.
-
-Everything here runs on the main thread: AppKit requires it. The page is driven
-through pywebview from a worker thread, because evaluate_js waits on the main
-thread for its answer.
-"""
+"""The macOS menu bar item. Runs on the main thread; evaluate_js must not, as it waits on that thread.
+An item macOS has no room for sits at x=0, still says it is visible, and is never placed later."""
 import datetime
 import inspect
 import threading
@@ -56,23 +14,20 @@ from PyObjCTools import AppHelper
 
 import appmenu
 
-# NSApplicationActivationPolicy: Regular shows a Dock icon, Accessory does not.
+# Regular shows a Dock icon, Accessory does not.
 _REGULAR, _ACCESSORY = 0, 1
 
-# The menu's system-independent parts, shared with the Windows tray (tray.py).
 SOURCES = appmenu.SOURCES
 _LABELS = appmenu.LABELS
 _RECENTS_SHOWN = appmenu.RECENTS_SHOWN
-_CHECK_EVERY = 3.0     # seconds between "is the item still on the bar?"
-_REBUILD_LIMIT = 10    # after this many, stop fighting whatever is removing it
+_CHECK_EVERY = 3.0     # seconds
+_REBUILD_LIMIT = 10    # in total: a full bar has no room to give
 _PAGE_ANSWER_WAIT = appmenu.PAGE_ANSWER_WAIT
 
-_host = None   # the one StatusBar; module-level so nothing collects it
+_host = None   # module-level so nothing collects it
 
 
 class _Target(NSObject):
-    """The Objective-C side of the menu: every item's action lands here."""
-
     def initWithHost_(self, host):
         self = objc.super(_Target, self).init()
         if self is None:
@@ -95,17 +50,14 @@ class _Target(NSObject):
     def quit_(self, sender):
         NSApp.terminate_(None)
 
-    # The "reopen" Apple event, see `_answer_reopen`.
     @objc.typedSelector(b"v@:@@")
     def reopen_withReplyEvent_(self, event, reply):
         self.host.show()
 
-    # MedSearch came to the front or left it, or its window was minimised or
-    # brought back: all four change whether the icon belongs on the bar.
     def frontChanged_(self, note):
         self.host._sync_item()
 
-    # NSMenuDelegate: rebuilt each time it opens, so recents are never stale.
+    # Rebuilt on opening, so recents are never stale.
     def menuNeedsUpdate_(self, menu):
         self.host.fill(menu)
 
@@ -113,41 +65,36 @@ class _Target(NSObject):
 class StatusBar:
     def __init__(self, window, *, icon_path, recent_searches, get_source, set_source,
                  log_path=None):
-        self.window = window                    # the pywebview main window
-        self.recent_searches = recent_searches  # () -> [query, ...], newest first
-        self.get_source = get_source            # () -> source key
-        self.save_source = set_source           # (key) -> None
-        self.icon_path = icon_path              # kept: the item may be built again
-        self.log_path = log_path                # where a disappearance is recorded
+        self.window = window
+        self.recent_searches = recent_searches
+        self.get_source = get_source
+        self.save_source = set_source
+        self.icon_path = icon_path
+        self.log_path = log_path
         self.target = _Target.alloc().initWithHost_(self)
         self.item = None
         self._last_state = None
-        self._misses = 0                        # consecutive checks that found it gone
-        self._noroom = 0                        # consecutive checks that found no slot
-        self.rebuilds = 0                       # how often it has had to be put back
-        self._tucked = False                    # off the bar on purpose, see `_sync_item`
+        self._misses = 0                        # in a row
+        self._noroom = 0                        # in a row
+        self.rebuilds = 0
+        self._tucked = False                    # off the bar on purpose
         self._make_item()
         self._watch()
 
-    # ── the item on the bar ─────────────────────────────────────────────────
+    # ── the item on the bar ──
     def _make_item(self):
-        """Put MedSearch on the menu bar. Called again if AppKit takes it off."""
         self.item = NSStatusBar.systemStatusBar().statusItemWithLength_(
             NSVariableStatusItemLength)
         image = (NSImage.alloc().initWithContentsOfFile_(str(self.icon_path))
                  if self.icon_path else None)
         if image is not None:
-            image.setTemplate_(True)            # the system tints it for light and dark
+            image.setTemplate_(True)            # the system tints it
             image.setSize_(NSSize(18, 18))
             self.item.button().setImage_(image)
         else:
             self.item.button().setTitle_("MedSearch")
         self.item.button().setToolTip_("MedSearch")
-        # WHERE IT SITS IS HIS TO CHOOSE. ⌘-dragging an item along the menu bar
-        # moves it, but only an item with an autosave name is put back where it
-        # was left — without one every launch returns it to the newest, leftmost
-        # slot, which on a full bar is the first slot macOS hides. It also keeps
-        # the place when the item has to be built again.
+        # Only a named item returns to where it was left; others go leftmost, where a full bar hides them.
         try:
             self.item.setAutosaveName_("MedSearch")
         except Exception:
@@ -162,14 +109,7 @@ class StatusBar:
             self.item.setVisible_(False)
 
     def on_the_bar(self):
-        """Is the item actually on the menu bar?
-
-        Measured, not assumed: an item the status bar has let go still answers
-        every obvious question as though nothing happened — it keeps its button,
-        the button keeps its window, `isVisible` stays true and the length is
-        unchanged. The one thing that flips is the window it draws in, which
-        stops being visible. That is the test, because it is the only one that
-        is true of an item on the bar and false of an item that has left it."""
+        """Ask the window: `isVisible`, the button and the length do not change when an item is dropped."""
         try:
             if self.item is None:
                 return False
@@ -180,9 +120,7 @@ class StatusBar:
             return False
 
     def _reseat(self, force=False):
-        """Build the item again. Only if it really went, unless forced — an item
-        that was refused a slot is still "there", and asking again is the only
-        way to get one."""
+        """`force`: an item refused a slot still looks present."""
         if not force and (self._tucked or self.on_the_bar()):
             return
         old, self.item = self.item, None
@@ -194,13 +132,8 @@ class StatusBar:
         self._make_item()
 
     def _set_policy(self, policy):
-        """Show or hide the Dock icon, and keep the menu bar item through it.
-
-        Setting the policy it already has is not free — it is one of the things
-        that drops the item — so it is not done. After a real change the item is
-        checked twice: once the run loop has turned (AppKit removes it on its own
-        time, not inside the call), and once more half a second later, which is
-        the one that catches a slow transition."""
+        """Setting the policy it already has can drop the item.
+        AppKit drops it later, so the item is checked twice afterwards."""
         try:
             if NSApp.activationPolicy() == policy:
                 return
@@ -210,11 +143,8 @@ class StatusBar:
         AppHelper.callAfter(self._reseat)
         AppHelper.callLater(0.5, self._reseat)
 
-    # ── the item disappearing, watched and written down ─────────────────────
+    # ── watching the item ──
     def _log(self, line):
-        """A line in ~/.medsearch/menubar.log. The item going is the sort of
-        thing that happens while nobody is looking at a terminal, and it has to
-        be possible to say afterwards WHEN it went and what the app was doing."""
         if not self.log_path:
             return
         try:
@@ -224,23 +154,14 @@ class StatusBar:
             pass
 
     def _x(self):
-        """Where the item sits along the menu bar, or -1 if it cannot be asked.
-
-        THIS IS THE ONE THAT TELLS THE TRUTH. An item macOS has no room for is
-        never placed: it keeps its window, keeps calling itself visible, and
-        sits at x=0. A real place on the bar is a real x."""
+        """The item's x, or -1 if unknown. An item with no slot sits at 0."""
         try:
             return int(self.item.button().window().frame().origin.x)
         except Exception:
             return -1
 
     def _state(self):
-        """(on the bar, where, the item's own idea of visible, the policy).
-
-        Three different ways to be missing, and they need telling apart: AppKit
-        letting the item go (the window stops being visible), macOS having no
-        room for it (x=0, everything else unchanged), and the app simply having
-        no Dock icon (the policy). Only the log can say which one happened."""
+        """(on the bar, x, visible, policy): what tells the ways to be missing apart."""
         visible, policy = "?", "?"
         try:
             if self.item is not None and hasattr(self.item, "isVisible"):
@@ -254,21 +175,8 @@ class StatusBar:
         return self.on_the_bar(), self._x(), visible, policy
 
     def _watch(self):
-        """Every few seconds: still there? If not, put it back.
-
-        TWO WAYS TO BE MISSING, and they are counted separately: the bar can let
-        the item go (its window stops being visible), or it can refuse it a slot
-        at the moment it was made, which leaves it at x=0 for good. Both end in
-        asking for the item's place again; only the log says which happened.
-
-        TWICE IN A ROW before doing anything: a single bad reading is often the
-        bar mid-move — a display waking, a space switching — and the first check
-        of all runs before AppKit has laid the new item out, so an app that
-        believed one reading would shout at every launch.
-
-        Only changes are written down, so a quiet day leaves a line or two and
-        the day it goes leaves the moment it went."""
-        if self._tucked:                         # away on purpose: nothing to put back
+        """Two bad checks in a row before acting: one may catch the bar mid-move or not laid out yet."""
+        if self._tucked:
             self._misses = self._noroom = 0
             AppHelper.callLater(_CHECK_EVERY, self._watch)
             return
@@ -279,13 +187,13 @@ class StatusBar:
                 self._log("on bar=%s  x=%s  visible=%s  policy=%s" % state)
                 self._last_state = state
 
-            if on_bar and x > 0:                 # placed, drawn, nothing to do
+            if on_bar and x > 0:
                 self._misses = self._noroom = 0
-            elif not on_bar:                     # the bar let the item go
+            elif not on_bar:
                 self._misses += 1
                 if self._misses >= 2:
                     self._try_again("it is not on the bar")
-            else:                                # on the bar, never given a slot
+            else:                                # never given a slot
                 self._noroom += 1
                 if self._noroom >= 2:
                     self._try_again("it has no slot (x=0)")
@@ -294,22 +202,12 @@ class StatusBar:
         AppHelper.callLater(_CHECK_EVERY, self._watch)
 
     def _try_again(self, why):
-        """Ask the bar for the item's place again, up to a point.
-
-        WORTH ASKING AGAIN, because the usual reason for having no slot is that
-        the slot was taken at the moment MedSearch started — by the copy of
-        MedSearch it was replacing, most often — and macOS does not come back to
-        an item it once refused. The slot is free seconds later and a new item
-        takes it, so this is the difference between an icon that is missing for
-        the life of the app and one that is missing for six seconds.
-
-        UP TO A POINT, because if the menu bar is genuinely full no number of
-        attempts will conjure room, and an app that keeps asking forever is
-        worse than one that says so once."""
+        """macOS never retries an item it refused, but a new item can get a slot freed later.
+        Limited, because a full bar has no room to give."""
         self._misses = self._noroom = 0
         if self.rebuilds >= _REBUILD_LIMIT:
             if self.rebuilds == _REBUILD_LIMIT:
-                self.rebuilds += 1               # say this once, then stop
+                self.rebuilds += 1               # say this once
                 self._log(f"{why}, and {_REBUILD_LIMIT} attempts have not helped — "
                           "leaving it be. A menu bar with no room left does this; "
                           "closing one other menu bar app is what frees a slot.")
@@ -320,11 +218,9 @@ class StatusBar:
         self._last_state = self._state()
         self._log("   -> on bar=%s  x=%s  visible=%s  policy=%s" % self._last_state)
 
-    # ── off the bar while MedSearch is the app in front ─────────────────────
+    # ── off the bar while in front ──
     def _in_front(self):
-        """MedSearch is the active app AND its window is there to be used. Active
-        alone is not enough: the quick-search box makes MedSearch active with the
-        window still hidden, and that is exactly when the icon is the only way in."""
+        """Active is not enough: quick search is active with the window hidden, when the icon is needed."""
         try:
             w = self._ns_window()
             return bool(NSApp.isActive() and w is not None
@@ -333,16 +229,8 @@ class StatusBar:
             return False
 
     def _sync_item(self):
-        """The icon leaves the bar while MedSearch is in front, and returns when it
-        is not (his choice, 21 Sep: in front, not merely open — with the window open
-        behind another app the icon is there).
-
-        `setVisible_`, not remove-and-rebuild: the same item, its menu and its
-        autosave name stay, so it comes back where he left it. It still gives the
-        slot up, and coming back is a fresh request that a full bar can refuse —
-        that case is not handled here; `_watch` picks it up as it does at launch
-        (x=0, asks again). While it is away on purpose the watcher and `_reseat`
-        stand down, or they would "rescue" it every three seconds."""
+        """`setVisible_` keeps the item's menu and place. It gives up the slot, and a full bar may
+        refuse it later; _watch handles that, and stands down while the icon is away on purpose."""
         want = self._in_front()
         if want == self._tucked or self.item is None:
             return
@@ -354,7 +242,7 @@ class StatusBar:
             self._tucked = False
             self._log(f"could not {'hide' if want else 'show'} the item: {e}")
 
-    # ── the menu ────────────────────────────────────────────────────────────
+    # ── menu ──
     def _add(self, menu, title, action=None, obj=None, checked=False):
         mi = NSMenuItem.alloc().initWithTitle_action_keyEquivalent_(title, action, "")
         if action:
@@ -391,7 +279,7 @@ class StatusBar:
         menu.addItem_(NSMenuItem.separatorItem())
         self._add(menu, "Quit MedSearch", "quit:")
 
-    # ── actions ─────────────────────────────────────────────────────────────
+    # ── actions ──
     def _ns_window(self):
         try:
             from webview.platforms.cocoa import BrowserView
@@ -401,14 +289,10 @@ class StatusBar:
             return None
 
     def show(self):
-        """Bring the window back from wherever it is: hidden in the menu bar,
-        minimised in the Dock, or merely behind something else."""
         self._set_policy(_REGULAR)
         w = self._ns_window()
         if w is not None:
-            # makeKeyAndOrderFront: does NOT restore a minimised window, so a
-            # window minimised to the Dock would stay there (this is exactly
-            # what a second launch asks /focus to undo).
+            # makeKeyAndOrderFront: does not restore a minimised window.
             if w.isMiniaturized():
                 w.deminiaturize_(None)
             w.makeKeyAndOrderFront_(None)
@@ -420,11 +304,8 @@ class StatusBar:
         w = self._ns_window()
         if w is not None:
             w.orderOut_(None)
-        # No Dock icon while nothing is on screen: MedSearch lives in the menu bar.
-        # An article window still open keeps it, so that window stays reachable.
-        # pywebview's own list, not NSApp.windows(): that one also holds the
-        # status item's menu and other AppKit windows, and any of them would
-        # look like "something is still on screen".
+        # No Dock icon with nothing on screen. NSApp.windows() also holds AppKit's own windows,
+        # so pywebview's list is used.
         if not self._other_windows_visible():
             self._set_policy(_ACCESSORY)
         self._sync_item()
@@ -439,7 +320,7 @@ class StatusBar:
                 inst = BrowserView.instances.get(win.uid)
                 if inst is not None and inst.window.isVisible():
                     return True
-            # And the windows MedSearch builds itself for a page (article_windows.py).
+            # And the windows article_windows.py builds.
             from AppKit import NSApp
             for w in NSApp.windows():
                 if str(w.identifier() or "") == "medsearch.article" and w.isVisible():
@@ -449,7 +330,6 @@ class StatusBar:
         return False
 
     def run(self, query, source=None):
-        """Show the window and run the search in it, as the page's own Search does."""
         self.show()
         src = source or self.get_source()
         js = appmenu.search_js(query, src)
@@ -473,34 +353,17 @@ class StatusBar:
             if query:
                 self.run(query)
 
-    # ── closing the window hides it; quitting still quits ──────────────────
+    # ── closing hides; quitting quits ──
     def closing(self):
-        """pywebview's `closing` handler for the main window. Returning False keeps
-        the window open (and here hides it instead); anything else lets it close.
-
-        The same event fires for a real quit: ⌘Q, Quit in the Dock, logging out or
-        shutting down all reach applicationShouldTerminate_, which asks every window
-        whether it may close. Refusing there would stop the Mac from shutting down.
-        The handler runs synchronously inside that call, so the call stack says
-        which case this is.
-
-        Any other close is refused here and decided by `_close_dialog_or_hide`: the
-        page has to be asked, and evaluate_js needs this (main) thread to be free."""
+        """False keeps the window open. A real quit fires this too, and refusing it would stop the Mac
+        shutting down, so the call stack is checked. evaluate_js needs this thread free."""
         if any(f.function == "applicationShouldTerminate_" for f in inspect.stack()):
             return True
         threading.Thread(target=self._close_dialog_or_hide, daemon=True).start()
         return False
 
     def _close_dialog_or_hide(self):
-        """Close the page's top dialog if one is open, otherwise hide the window.
-
-        THE PDF VIEWER IS NOT A WINDOW (seen 24 Sep). It is a panel inside the
-        MedSearch window, so its natural close, the window's red button or ⌘W, hid
-        the whole app in the menu bar. With a dialog or the viewer open, closing now
-        closes only that, as Escape does (`closeTopDialog` in app.js).
-
-        The page is asked rather than tracked from here: only the page knows what is
-        open (appmenu.page_closed_a_dialog, shared with the Windows tray)."""
+        """The PDF viewer is a panel in the page, so closing it must not hide the app."""
         if not appmenu.page_closed_a_dialog(self.window, _PAGE_ANSWER_WAIT):
             AppHelper.callAfter(self.hide)
 
@@ -510,22 +373,8 @@ def _fourcc(code):
 
 
 def _answer_reopen(target):
-    """Opening MedSearch while it is already running brings the window back.
-
-    A SECOND LAUNCH STARTS NOTHING (seen 21 Sep). The running process lives
-    inside MedSearch.app, so LaunchServices knows it as that app — lsappinfo
-    lists it under the app's bundle id — and opening the app again from
-    Spotlight, Launchpad or Finder does not start anything: macOS sends the running
-    copy a "reopen" Apple event and considers the job done. The /focus handoff in
-    app.py is only reached by a start that bypasses LaunchServices (a terminal).
-    Nothing answered the event, because pywebview's app delegate has no
-    applicationShouldHandleReopen, so with the window hidden in the menu bar
-    nothing happened at all.
-
-    The event is answered directly rather than by adding a method to pywebview's
-    delegate class, which is theirs to change. Installed after launch, so it
-    replaces the handler AppKit registered for the same event; `show` does what
-    that one did (un-minimise, bring forward) and also undoes a hide."""
+    """macOS does not start an open app again: it sends a "reopen" Apple event, which pywebview ignores.
+    Installed after launch, to replace AppKit's own handler."""
     from Foundation import NSAppleEventManager
     NSAppleEventManager.sharedAppleEventManager() \
         .setEventHandler_andSelector_forEventClass_andEventID_(
@@ -533,7 +382,6 @@ def _answer_reopen(target):
 
 
 def _hear_front_changes(host):
-    """Tell `_sync_item` whenever the answer to "is MedSearch in front?" can change."""
     from Foundation import NSNotificationCenter
     center = NSNotificationCenter.defaultCenter()
     for name in ("NSApplicationDidBecomeActiveNotification",
@@ -546,20 +394,19 @@ def _hear_front_changes(host):
 
 
 def install(window, *, background=False, **kwargs):
-    """Create the menu bar item. Call on the main thread, once the window exists.
-    `background` starts with the window hidden (MedSearch opened at login)."""
+    """Call on the main thread, once the window exists."""
     global _host
     _host = StatusBar(window, **kwargs)
     window.events.closing += _host.closing
     try:
         _answer_reopen(_host.target)
-    except Exception as e:                       # the item still works without it
+    except Exception as e:
         _host._log(f"reopen handler not installed: {e}")
     try:
         _hear_front_changes(_host)
-    except Exception as e:                       # then the icon simply stays
+    except Exception as e:
         _host._log(f"front/back notifications not installed: {e}")
     if background:
         _host.hide()
-    _host._sync_item()          # it may already be in front: that notification has gone
+    _host._sync_item()          # in front already: that notification has gone
     return _host

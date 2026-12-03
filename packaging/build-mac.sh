@@ -2,16 +2,8 @@
 # MedSearch — build MedSearch.app and the macOS installer (.dmg).
 # Copyright 2026 Riccardo Nevoso. Licensed under the Apache License, Version 2.0.
 #
-#   packaging/build-mac.sh
-#
-# Needs a Python with requirements.txt and PyInstaller installed; PYTHON names
-# it (default: python3). Writes, in the MedSearch folder:
-#   dist/MedSearch.app
-#   dist/MedSearch-<version>-mac.dmg
-#
-# THE .dmg IS WHAT A MAC USER EXPECTS: MedSearch beside a shortcut to
-# Applications, dragged across once. It holds the whole app, so the Mac needs
-# neither Python nor git.
+# Needs requirements.txt and PyInstaller; PYTHON names the Python (default: python3).
+# Writes dist/MedSearch.app and dist/MedSearch-<version>-mac.dmg.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -22,8 +14,7 @@ cd "$ROOT"
 "$PY" -m PyInstaller --noconfirm --clean --distpath dist --workpath build \
   packaging/MedSearch.spec
 
-# MEDSEARCH_TEAM=<team id>: the developer's own build, signed for iCloud
-# Keychain (packaging/sign-mac.sh). The public build goes out unsigned.
+# MEDSEARCH_TEAM=<team id> signs for iCloud Keychain; the public build is unsigned.
 if [ -n "${MEDSEARCH_TEAM:-}" ]; then
   packaging/sign-mac.sh dist/MedSearch.app
 fi

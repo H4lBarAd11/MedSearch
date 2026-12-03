@@ -51,7 +51,6 @@ while [ $# -gt 0 ]; do
   esac
 done
 
-# The renewal runs with what the first build found.
 if [ -f "$CONFIG" ]; then
   # shellcheck disable=SC1090
   . "$CONFIG"
@@ -60,7 +59,7 @@ fi
 
 [ "$(uname -s)" = Darwin ] || fail "This needs a Mac: Apple builds iPhone apps only with Xcode, on macOS."
 
-# ── Xcode ────────────────────────────────────────────────────────────────
+# ── Xcode ──
 step "Checking Xcode"
 DEV_DIR="$(xcode-select -p 2>/dev/null || true)"
 case "$DEV_DIR" in
@@ -75,7 +74,7 @@ if ! xcodebuild -showsdks 2>/dev/null | grep -q iphoneos; then
 fi
 say "$(xcodebuild -version | head -1)"
 
-# ── Python and Briefcase ─────────────────────────────────────────────────
+# ── Python and Briefcase ──
 step "Checking Python and Briefcase"
 PY=""
 for c in python3.14 python3.13 python3.12 python3; do
@@ -93,7 +92,7 @@ if [ ! -x "$IOS/.venv/bin/briefcase" ] || ! "$IOS/.venv/bin/briefcase" --version
 fi
 say "$("$IOS/.venv/bin/python" --version), Briefcase $BRIEFCASE_VERSION"
 
-# ── Your team ────────────────────────────────────────────────────────────
+# ── Your team ──
 step "Finding your signing team"
 TEAMS="$(defaults export com.apple.dt.Xcode - 2>/dev/null | /usr/bin/python3 -I -c '
 import plistlib, sys
@@ -121,7 +120,7 @@ BUNDLE="${MEDSEARCH_BUNDLE_ID:-}"
 if [ -z "$BUNDLE" ] && [ "$TEAM" = "${SAVED_TEAM:-}" ]; then BUNDLE="${SAVED_BUNDLE:-}"; fi
 BUNDLE="${BUNDLE:-com.halbarad.medsearch.$(printf '%s' "$TEAM" | tr '[:upper:]' '[:lower:]')}"
 
-# ── Your iPhone ──────────────────────────────────────────────────────────
+# ── Your iPhone ──
 step "Finding your iPhone"
 mkdir -p "$IOS/build"
 JSON="$(mktemp -t medsearch-devices)"
@@ -154,7 +153,7 @@ if [ -z "$DEVICE" ]; then
 fi
 say "$(printf '%s' "$DEVICES" | awk -F'\t' -v u="$DEVICE" '$1==u {print $2}') ($DEVICE)"
 
-# ── The Xcode project ────────────────────────────────────────────────────
+# ── The Xcode project ──
 step "Preparing the app"
 cd "$IOS"
 if [ ! -d "$XCODEPROJ" ]; then
@@ -165,13 +164,10 @@ else
 fi
 "$IOS/.venv/bin/python" "$IOS/patch_xcode.py" >>"$LOG" 2>&1 || { tail -20 "$LOG"; fail "patch_xcode.py failed (full log: $LOG)"; }
 
-# ── Build, sign, install, open ───────────────────────────────────────────
+# ── Build, sign, install, open ──
 step "Building and signing (a few minutes the first time)"
 APP="$DERIVED/Build/Products/Debug-iphoneos/MedSearch.app"
-# THE LAST BUILD'S APP GOES FIRST (found in SnowCOM, 1 Nov): Xcode copies the app's code in
-# as one folder and, finding the folder there, does not copy it again when only the files
-# inside it have changed -- the old code is then signed and installed. Removing the built
-# app makes every build copy it fresh. (The renewal re-signs this same app.)
+# Xcode does not copy the code folder again if it is there: the old code would be signed and installed.
 rm -rf "$APP"
 if ! xcodebuild -project "$XCODEPROJ" -scheme MedSearch -configuration Debug \
       -destination "id=$DEVICE" -derivedDataPath "$DERIVED" \
@@ -188,13 +184,13 @@ if ! xcodebuild -project "$XCODEPROJ" -scheme MedSearch -configuration Debug \
   the Apple ID needs attention, open Xcode › Settings › Accounts and sign in again."
 fi
 [ -d "$APP" ] || fail "The build left no app at $APP (full log: $LOG)."
-# AND CHECKED: the code in the app is the code here, or nothing is installed.
+# Nothing is installed unless the code in the app is the code here.
 STAGED="$IOS/build/medsearch/ios/xcode/MedSearch/app"
 for f in app.py VERSION medsearch/shell.py medsearch/chrome.py \
          static/js/app.js static/css/app.css templates/index.html; do
   cmp -s "$STAGED/$f" "$APP/app/$f" || fail "The app was built with an old copy of $f: nothing installed (full log: $LOG)."
 done
-# The shell's files are in ios/src/, the engine's and the interface's are the desktop app's own.
+# The shell is in ios/src/; the rest is the desktop app's own.
 for f in app.py VERSION medsearch/shell.py static/js/app.js; do
   src="$IOS/src/$f"; [ -f "$src" ] || src="$IOS/../$f"
   cmp -s "$src" "$APP/app/$f" || fail "The app's $f is not the one in the source: nothing installed (full log: $LOG)."
@@ -210,7 +206,6 @@ if ! out="$(xcrun devicectl device install app --device "$DEVICE" "$APP" 2>&1)";
 fi
 say "Installed: MedSearch ($BUNDLE)"
 
-# What the renewal will use.
 mkdir -p "$SUPPORT"
 cat > "$CONFIG" <<EOF
 SAVED_TEAM="$TEAM"
@@ -228,7 +223,7 @@ if [ "$QUIET" = 0 ]; then
   fi
 fi
 
-# ── The renewal ──────────────────────────────────────────────────────────
+# ── The renewal ──
 if [ "$RENEWAL" = 1 ]; then
   step "Setting up the automatic renewal"
   cp "$IOS/renew/renew.sh" "$SUPPORT/renew.sh"; chmod +x "$SUPPORT/renew.sh"

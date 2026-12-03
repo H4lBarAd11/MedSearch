@@ -1,17 +1,11 @@
-// Loads the page's pure functions out of static/js/app.js so they can be
-// tested in Node.
-//
-// app.js is a browser script: it runs on load, reads window.MS, and touches the
-// document. Rather than faking a browser, this pulls the named functions out of
-// the real file and evaluates those — so the tests run against the code that
-// ships, not a copy of it.
+// Evaluates named functions from the real app.js, which as a whole needs a browser to run.
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 
 const APP_JS = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "static", "js", "app.js");
 
-/** The source of a top-level `[async] function name(...) { ... }`, braces balanced. */
+/** Top-level functions only; counts every brace, so those in comments and strings must balance too. */
 function extract(src, name) {
   const start = src.search(new RegExp(`^(?:async\\s+)?function ${name}\\s*\\(`, "m"));
   if (start < 0) throw new Error(`function ${name} not found in app.js`);

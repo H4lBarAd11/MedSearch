@@ -1,44 +1,27 @@
 # MedSearch — the Keychain through Security.framework, on iOS and macOS.
 # Copyright 2026 Riccardo Nevoso. Licensed under the Apache License, Version 2.0.
-"""Generic-password items in the data-protection Keychain, marked for iCloud
-Keychain, so a key typed once on one of a person's devices reaches the others.
-
-WHY NOT /usr/bin/security. secrets_store.py keeps the Mac's keys through that
-tool, which iOS does not have and which cannot mark an item synchronisable:
-only the SecItem functions can, and only for an app signed by a team (an
-unsigned run gets errSecMissingEntitlement, -34018, and secrets_store then
-falls back to its file-based ways). The items live under the same service
-("MedSearch") and account (the setting's name) as the Mac's, so Keychain
-Access shows them beside each other.
-
-TWO BRIDGES, ONE SHAPE. On iOS the Objective-C runtime is reached through
-rubicon-objc (which Toga brings); on macOS through PyObjC (which pywebview
-brings). Each gives read/write/remove returning an OSStatus; 0 is success.
-"""
+"""Generic-password items in the data-protection Keychain, marked for iCloud Keychain.
+Needs an app signed by a team: an unsigned run gets errSecMissingEntitlement (-34018)."""
 from __future__ import annotations
 
 import os
 import sys
 
-# MEDSEARCH_KEYCHAIN_SERVICE names another service for a check that must not
-# touch the real keys (the signed-app walk, 19 Oct); never set in use.
+# Another service name, for tests that must not touch the real keys.
 SERVICE = os.environ.get("MEDSEARCH_KEYCHAIN_SERVICE") or "MedSearch"
 
 OK = 0
 NOT_FOUND = -25300           # errSecItemNotFound
 DUPLICATE = -25299           # errSecDuplicateItem
-MISSING_ENTITLEMENT = -34018 # errSecMissingEntitlement: not signed for an access group
+MISSING_ENTITLEMENT = -34018 # errSecMissingEntitlement
 NOT_ALLOWED = -25308         # errSecInteractionNotAllowed: the device is locked
 
 _impl = None
 
 
 def entitled() -> bool:
-    """Whether this process may use a keychain access group, which is what
-    iCloud Keychain's items need: on iOS always; on a Mac only an app signed
-    by a team with the keychain-access-groups entitlement (asked of the
-    process itself, through SecTask: a read from the data-protection
-    keychain answers "not found" either way, and only a write would tell)."""
+    """Asks the process for its entitlement: a Keychain read says "not found" either way,
+    and only a write would tell."""
     if sys.platform == "ios":
         return True
     if sys.platform != "darwin":
@@ -53,8 +36,7 @@ def entitled() -> bool:
 
 
 def available() -> bool:
-    """True when a bridge loads and the Keychain answers a query (any answer,
-    "no such item" included) rather than refusing for a missing entitlement."""
+    """True when the Keychain answers at all, "no such item" included."""
     impl = _bridge()
     if impl is None:
         return False
@@ -93,13 +75,13 @@ def _bridge():
                 _impl = _PyObjC()
             else:
                 _impl = False
-        except Exception as e:  # no bridge on this Python: the caller falls back
+        except Exception as e:
             print(f"  (the Keychain bridge did not load: {e})")
             _impl = False
     return _impl or None
 
 
-# ── iOS: rubicon-objc ──────────────────────────────────────────────────────
+# ── iOS: rubicon-objc ──
 class _Rubicon:
     def __init__(self):
         from ctypes import POINTER, c_int32
@@ -123,7 +105,7 @@ class _Rubicon:
         self.NSString = ObjCClass("NSString")
 
     def _k(self, name):
-        """A Security.framework constant (a CFStringRef global), as an object."""
+        """A Security.framework CFStringRef global, as an object."""
         return self.ObjCInstance(self.objc_id.in_dll(self.sec, name))
 
     def _true(self):
@@ -134,11 +116,9 @@ class _Rubicon:
         q.setObject_forKey_(self._k("kSecClassGenericPassword"), self._k("kSecClass"))
         q.setObject_forKey_(SERVICE, self._k("kSecAttrService"))
         q.setObject_forKey_(name, self._k("kSecAttrAccount"))
-        # Synchronisable items are invisible to a query that does not ask for
-        # them: "any" finds the item whether or not it was marked.
+        # Without "any", a query does not see synchronisable items.
         q.setObject_forKey_(self._k("kSecAttrSynchronizableAny"), self._k("kSecAttrSynchronizable"))
-        # On a Mac the synchronisable items live in the data-protection
-        # keychain, which has to be asked for by name (iOS has no other).
+        # On a Mac, synchronisable items live only in the data-protection keychain.
         if sys.platform == "darwin":
             q.setObject_forKey_(self._true(), self._k("kSecUseDataProtectionKeychain"))
         for key, value in more.items():
@@ -155,9 +135,7 @@ class _Rubicon:
         status = self.sec.SecItemCopyMatching(q.ptr, byref(out))
         if status != OK or not out.value:
             return status, ""
-        # SecItemCopyMatching hands over a CFData the caller owns (the Copy
-        # rule); wrapping it does not take that over, so it is released here
-        # once read, or every read leaked one.
+        # Copy rule: wrapping the CFData does not take ownership, so release it or every read leaks.
         try:
             data = self.ObjCInstance(out)
             return OK, string_at(data.bytes, data.length).decode("utf-8", "replace")
@@ -168,9 +146,7 @@ class _Rubicon:
         from ctypes import byref
         attrs = self._query(name)
         attrs.setObject_forKey_(self._data(value), self._k("kSecValueData"))
-        # Marked for iCloud Keychain, readable once the device has been
-        # unlocked since it started (a synchronisable item cannot be
-        # "this device only", and the app runs after unlock anyway).
+        # A synchronisable item cannot be "this device only".
         attrs.setObject_forKey_(self._true(), self._k("kSecAttrSynchronizable"))
         attrs.setObject_forKey_(self._k("kSecAttrAccessibleAfterFirstUnlock"), self._k("kSecAttrAccessible"))
         attrs.setObject_forKey_("MedSearch API key", self._k("kSecAttrLabel"))
@@ -187,7 +163,7 @@ class _Rubicon:
         return OK if status == NOT_FOUND else status
 
 
-# ── macOS: PyObjC ──────────────────────────────────────────────────────────
+# ── macOS: PyObjC ──
 class _PyObjC:
     def __init__(self):
         import Security as S
@@ -199,8 +175,7 @@ class _PyObjC:
              S.kSecAttrService: SERVICE,
              S.kSecAttrAccount: name,
              S.kSecAttrSynchronizable: S.kSecAttrSynchronizableAny,
-             # The data-protection Keychain, where iCloud items live; without
-             # this macOS answers from the file-based login keychain.
+             # Without this macOS answers from the login keychain.
              S.kSecUseDataProtectionKeychain: True}
         q.update({getattr(S, k): v for k, v in more.items()})
         return q

@@ -1,12 +1,4 @@
-"""The Keychain itself: what MedSearch asks /usr/bin/security to do, and
-Credential Manager, its Windows counterpart (wincred.py).
-
-Every one of these runs against a fake `security` or a fake advapi32, never
-the real Keychain or Credential Manager.
-What they are really testing is how often macOS puts up its password dialog:
-each write to a stored item costs the user one, so the calls that are NOT made
-matter as much as the ones that are.
-"""
+"""Fakes only. Each write to a stored Keychain item costs a password dialog."""
 import ctypes
 import sys
 
@@ -20,7 +12,6 @@ KEYS = ("anthropic_api_key", "pubmed_api_key", "scopus_api_key",
 
 
 class FakeSecurity:
-    """/usr/bin/security, as a dict — and a log of every call it was given."""
     def __init__(self, items=None):
         self.items, self.calls = dict(items or {}), []
 
@@ -53,7 +44,6 @@ class FakeSecurity:
 
 @pytest.fixture
 def security(monkeypatch):
-    """A Keychain that is present and working, holding four of the five keys."""
     fake = FakeSecurity({k: f"value-of-{k}" for k in KEYS[:4]})
     S._KNOWN.clear()
     monkeypatch.setattr(S, "_backend", lambda: "security")
@@ -64,12 +54,11 @@ def security(monkeypatch):
 
 
 def test_saving_a_key_that_has_not_changed_asks_for_nothing(security):
-    """The bug: turning the AI on saves the settings whole, which rewrote all
-    five keys and put up the password dialog once per stored key."""
-    for k in KEYS:                       # startup reads them
+    """Settings saves every key: an unchanged one must not raise the password dialog."""
+    for k in KEYS:
         S.get(k)
     security.calls.clear()
-    for k in KEYS:                       # a save that changed only ai_enabled
+    for k in KEYS:
         assert S.set(k, security.items.get(k, "")) is True
     assert security.calls == []
 
@@ -80,14 +69,13 @@ def test_a_key_that_really_changed_is_written(security):
     assert S.set("anthropic_api_key", "sk-ant-new") is True
     assert security.writes() == ["add-generic-password"]
     assert security.items["anthropic_api_key"] == "sk-ant-new"
-    # and the second save of the same value costs nothing
     security.calls.clear()
     S.set("anthropic_api_key", "sk-ant-new")
     assert security.calls == []
 
 
 def test_a_key_that_was_never_there_is_not_deleted_again(security):
-    assert S.get("wos_api_key") == ""     # the fifth key, unstored
+    assert S.get("wos_api_key") == ""
     security.calls.clear()
     assert S.set("wos_api_key", "") is True
     assert S.delete("wos_api_key") is True
@@ -103,43 +91,39 @@ def test_removing_a_stored_key_still_removes_it(security):
 
 
 def test_a_refusal_is_not_mistaken_for_an_empty_keychain(monkeypatch):
-    """A locked keychain answers neither yes nor no. Remembering that as ""
-    would skip the next write and quietly lose the key."""
+    """A locked keychain remembered as "" would skip the next write and lose the key."""
     S._KNOWN.clear()
     monkeypatch.setattr(S, "_backend", lambda: "security")
     monkeypatch.setattr(S, "available", lambda: True)
     monkeypatch.setattr(S.subprocess, "run",
-                        lambda argv, **kw: FakeSecurity._r(51))   # user cancelled
+                        lambda argv, **kw: FakeSecurity._r(51))
     assert S.get("anthropic_api_key") == ""
     assert S._KNOWN == {}
     fake = FakeSecurity()
     monkeypatch.setattr(S.subprocess, "run", fake.run)
-    assert S.set("anthropic_api_key", "sk-ant-keepme") is True    # still attempted
+    assert S.set("anthropic_api_key", "sk-ant-keepme") is True
     assert fake.items["anthropic_api_key"] == "sk-ant-keepme"
     S._KNOWN.clear()
 
 
 def test_a_refused_read_then_a_save_deletes_no_key(monkeypatch):
-    """The sweep, 20 Oct: a keychain locked at a login start refused every
-    read, the settings came up empty, and the next ordinary save deleted
-    every key. A save may remove only what this run has seen there."""
+    """A locked keychain refuses every read: a save may remove only what was read."""
     S._KNOWN.clear()
     monkeypatch.setattr(S, "_backend", lambda: "security")
     monkeypatch.setattr(S, "available", lambda: True)
     monkeypatch.setattr(S.subprocess, "run", lambda argv, **kw: FakeSecurity._r(51))
-    assert S.get("anthropic_api_key") == ""                 # refused
+    assert S.get("anthropic_api_key") == ""
     fake = FakeSecurity({"anthropic_api_key": "sk-ant-keepme"})
     monkeypatch.setattr(S.subprocess, "run", fake.run)
-    assert S.set("anthropic_api_key", "") is False           # the save: nothing removed
+    assert S.set("anthropic_api_key", "") is False
     assert fake.items == {"anthropic_api_key": "sk-ant-keepme"}
-    assert S.delete("anthropic_api_key") is True             # Settings' clear still does
+    assert S.delete("anthropic_api_key") is True
     assert fake.items == {}
     S._KNOWN.clear()
 
 
 def test_on_a_signed_mac_a_removed_key_does_not_come_back(monkeypatch):
-    """Removing a key from iCloud Keychain also removes the login keychain's
-    copy the move left behind, or the next launch moved it back."""
+    """The login keychain's leftover copy must go too, or the next launch moves it back."""
     S._KNOWN.clear()
     icloud = {"anthropic_api_key": "sk-ant-old"}
     login = FakeSecurity({"anthropic_api_key": "sk-ant-old"})
@@ -154,7 +138,7 @@ def test_on_a_signed_mac_a_removed_key_does_not_come_back(monkeypatch):
     assert S.get("anthropic_api_key") == "sk-ant-old"
     assert S.delete("anthropic_api_key") is True
     S._KNOWN.clear()
-    assert S.get("anthropic_api_key") == ""                  # not moved back
+    assert S.get("anthropic_api_key") == ""
     assert "anthropic_api_key" not in icloud
     S._KNOWN.clear()
 
@@ -167,19 +151,18 @@ def test_a_failed_move_to_icloud_still_answers_with_the_key(monkeypatch):
     monkeypatch.setattr(S.sys, "platform", "darwin")
     monkeypatch.setattr(S.subprocess, "run", login.run)
     monkeypatch.setattr(S.secitem, "read", lambda n: (S.secitem.NOT_FOUND, ""))
-    monkeypatch.setattr(S.secitem, "write", lambda n, v: -34018)   # refused
+    monkeypatch.setattr(S.secitem, "write", lambda n, v: -34018)
     assert S.get("anthropic_api_key") == "sk-ant-here"
     S._KNOWN.clear()
 
 
-# ── Windows: Credential Manager ──────────────────────────────────────────────
+# ── Windows: Credential Manager
 class FakeAdvapi:
-    """advapi32's credential calls, over a dict, speaking the real structures:
-    what reaches it went through wincred's own ctypes marshalling."""
+    """advapi32 over a dict, reached through wincred's own ctypes structures."""
     def __init__(self, items=None):
-        self.items = dict(items or {})     # target -> (user, secret bytes, persist)
+        self.items = dict(items or {})  # target -> (user, secret bytes, persist)
         self.calls, self.error, self.refuse = [], 0, False
-        self._held = []                    # what a read handed out, kept alive
+        self._held = []
 
     def get_last_error(self):
         return self.error
@@ -187,7 +170,7 @@ class FakeAdvapi:
     def CredReadW(self, target, kind, flags, found):
         self.calls.append(("read", target))
         if self.refuse:
-            self.error = 5                 # ERROR_ACCESS_DENIED
+            self.error = 5  # ERROR_ACCESS_DENIED
             return False
         if target not in self.items:
             self.error = W._NOT_FOUND
@@ -229,7 +212,6 @@ class FakeAdvapi:
 
 @pytest.fixture
 def credman(monkeypatch):
-    """Credential Manager, present and working, holding one key."""
     fake = FakeAdvapi({"MedSearch/pubmed_api_key": ("pubmed_api_key", b"ncbi-123", 2)})
     monkeypatch.setattr(W, "API", fake)
     monkeypatch.setattr(S, "_backend", lambda: "wincred")
@@ -245,7 +227,7 @@ def test_windows_keeps_each_key_as_its_own_credential(credman):
     assert S.set("anthropic_api_key", "sk-ant-päss") is True
     user, data, persist = credman.items["MedSearch/anthropic_api_key"]
     assert (user, data.decode("utf-8")) == ("anthropic_api_key", "sk-ant-päss")
-    assert persist == W._LOCAL_MACHINE             # this PC only, never roaming
+    assert persist == W._LOCAL_MACHINE  # this PC only, never roaming
     S._KNOWN.clear()
     assert S.get("anthropic_api_key") == "sk-ant-päss"
 
@@ -257,11 +239,11 @@ def test_windows_frees_what_it_read(credman):
 
 def test_windows_tells_missing_from_refused(credman):
     assert S.get("wos_api_key") == ""
-    assert S._KNOWN == {"wos_api_key": ""}            # an answer: nothing there
+    assert S._KNOWN == {"wos_api_key": ""}
     S._KNOWN.clear()
     credman.refuse = True
     assert S.get("pubmed_api_key") == ""
-    assert S._KNOWN == {}                              # a refusal teaches nothing
+    assert S._KNOWN == {}
 
 
 def test_windows_skips_writing_what_is_already_there(credman):
@@ -271,7 +253,7 @@ def test_windows_skips_writing_what_is_already_there(credman):
 
 
 def test_windows_removes_a_key_and_treats_missing_as_removed(credman):
-    assert S.delete("pubmed_api_key") is True          # removal on purpose (a save of "" no longer removes an unread key)
+    assert S.delete("pubmed_api_key") is True
     assert "MedSearch/pubmed_api_key" not in credman.items
     assert W.delete("MedSearch/never-there") is True
 
@@ -288,7 +270,6 @@ def test_windows_is_off_when_the_suite_says_so(credman, monkeypatch):
 
 @pytest.mark.skipif(sys.platform != "win32", reason="the real Credential Manager")
 def test_the_real_credential_manager_round_trip(monkeypatch):
-    """On Windows only (the release build runs it): the structures' real layout."""
     monkeypatch.setattr(W, "API", None)
     target = "MedSearch test/round-trip"
     try:

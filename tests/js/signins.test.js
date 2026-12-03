@@ -1,6 +1,4 @@
-// The sign-in domain Settings shows under "Remember sign-in". It must be the
-// one signins.domain_of fills on, so both are checked against the same table
-// (tests/signin_domains.json, also read by tests/test_signins.py).
+// Must agree with signins.domain_of: both are checked against tests/signin_domains.json.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";

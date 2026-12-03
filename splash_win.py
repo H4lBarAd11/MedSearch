@@ -1,26 +1,7 @@
 # MedSearch — the splash, on Windows.
 # Copyright 2026 Riccardo Nevoso. Licensed under the Apache License, Version 2.0.
-"""splash.py's splash, drawn on Windows (his choice, 30 Sep): the same drawing
-on the same clock, and the window growing out of it.
-
-A SEE-THROUGH WINDOW OF ITS OWN: a layered window (every pixel its own alpha),
-click-through, above everything and out of the taskbar, on a GUI thread of its
-own, so it is up before pywebview has built anything. Each frame is drawn with
-GDI+ (System.Drawing, which pywebview's WinForms already loads) and handed to
-the window whole.
-
-THE SAME GEOMETRY, A RENDERER BY HAND. Core Animation strokes a path to a given
-length and eases its own clock. Here each path is flattened (splash.flatten),
-cut to the length the pen has reached (splash.prefix) and eased by the same
-curves (splash.bezier_ease), from the Mac's PHASES, spans and clock.
-
-THE WINDOW IS NOT SHOWN UNSEEN FIRST, as on the Mac: nothing on Windows moves a
-window as it appears, and pywebview has already placed it while building it
-hidden. Its frame is read as it is, and it is shown once the disc has become it.
-
-IF ANY OF IT FAILS, MEDSEARCH OPENS: the splash is skipped and the window shown
-plainly, as on the Mac.
-"""
+"""splash.py's drawing on Windows: a layered, click-through window on its own GUI thread.
+If any of it fails, the main window is shown plainly."""
 from __future__ import annotations
 
 import ctypes
@@ -31,23 +12,22 @@ import time
 import splash as S
 
 FRAME_MS = 15
-#: Windows' own title bar, light and dark (a plain window's, not Mica).
+#: A plain window's, not Mica.
 TITLE_BAR = {"light": (0xFF, 0xFF, 0xFF), "dark": (0x20, 0x20, 0x20)}
 GROUND = S.GROUND
 
-_OPEN_EASE = S.bezier_ease(0.65, 0, 0.25, 1)     # the disc (splash._open_out)
-_SPREAD_EASE = S.bezier_ease(0.4, 0, 0.2, 1)     # the drawing spreading
+_OPEN_EASE = S.bezier_ease(0.65, 0, 0.25, 1)
+_SPREAD_EASE = S.bezier_ease(0.4, 0, 0.2, 1)
 _GONE_EASE = S.bezier_ease(0.42, 0, 1, 1)        # Core Animation's easeIn
 
-#: Every stroke once: (phase, width, colour, points, length).
+#: (phase, width, colour, points, length)
 STROKES = [(i, width, rgb, S.flatten(path), S.path_length(path))
            for i, phase in enumerate(S.PHASES) for width, rgb, path in phase]
 _SPANS = S.spans()
 
 
 def pen_frame(elapsed: float, reduced: bool = False) -> list:
-    """What is on screen `elapsed` s in: (width, colour, points drawn, opacity)
-    for each stroke the pen has reached. With reduced motion, all of it."""
+    """(width, colour, points, opacity) for each stroke on screen at `elapsed` seconds."""
     progress = S.pen(elapsed)
     out = []
     for phase, width, rgb, pts, length in STROKES:
@@ -60,8 +40,7 @@ def pen_frame(elapsed: float, reduced: bool = False) -> list:
 
 
 def open_frame(t: float, reduced: bool = False):
-    """(disc 0..1, the drawing's spread, its opacity, the pane's opacity) `t` s
-    into the opening: splash._open_out's four animations, sampled."""
+    """(disc 0..1, the drawing's spread, its opacity, the pane's opacity) at `t` seconds."""
     if reduced:
         return 1.0, 1.0, 1.0, min(max(t / 0.3, 0.0), 1.0)
     x = min(max(t / S.SPLASH_OUT, 0.0), 1.0)
@@ -70,17 +49,17 @@ def open_frame(t: float, reduced: bool = False):
 
 
 def corner_radius() -> float:
-    """Windows 11 rounds a window's corners; Windows 10 does not."""
+    """Windows 10 does not round corners."""
     try:
         return 8.0 if sys.getwindowsversion().build >= 22000 else 0.0
     except Exception:
         return 0.0
 
 
-# ── Win32 ────────────────────────────────────────────────────────────────────
+# ── Win32 ──
 _GWL_EXSTYLE = -20
 _WS_EX = 0x00080000 | 0x00000020 | 0x00000080 | 0x08000000 | 0x00000008
-#        layered    | click-through | no taskbar | never activated | topmost
+# layered, click-through, no taskbar, never activated, topmost
 _SW_SHOWNOACTIVATE = 4
 _HWND_TOPMOST = -1
 _SWP = 0x0001 | 0x0002 | 0x0010                 # no size, no move, no activation
@@ -118,7 +97,7 @@ def _win32():
 
 
 def _dpi_aware():
-    """What pywebview asks for too, asked first: the splash is up before it."""
+    """pywebview asks too, but later."""
     try:
         ctypes.windll.user32.SetProcessDPIAware()
     except Exception:
@@ -146,20 +125,17 @@ def _look() -> str:
 
 
 class Splash:
-    """The drawing's window, and the hand-over from it to the main window."""
-
     def __init__(self):
-        self.ready = threading.Event()          # set by the page, through app.py
+        self.ready = threading.Event()          # set by the page
         self._form = None
         self._t0 = None
-        self._opening = None                    # (start, frame, title bar) once opening
-        self._fade = None                       # when the fading off began
-        self._still = False                     # the finished drawing is on screen
+        self._opening = None                    # (start, frame, title bar)
+        self._fade = None                       # start time
+        self._still = False
 
-    # ── its own GUI thread ───────────────────────────────────────────────────
+    # ── its own GUI thread ──
     def open(self) -> None:
-        """Put the drawing up and start the pen, on a GUI thread of its own.
-        Returns once it is up (or has failed)."""
+        """Returns once the drawing is up, or has failed."""
         import clr
         clr.AddReference("System.Windows.Forms")
         clr.AddReference("System.Drawing")
@@ -212,7 +188,7 @@ class Splash:
                      int(2 * half_w) + 4, int(2 * half_h) + 4)
         self._form, self._hwnd = f, hwnd
         self._t0 = time.monotonic()
-        self._frame()                             # the first frame, before it shows
+        self._frame()
         u.ShowWindow(hwnd, _SW_SHOWNOACTIVATE)
         u.SetWindowPos(hwnd, _HWND_TOPMOST, 0, 0, 0, 0, _SWP)
         self._timer = WinForms.Timer()
@@ -239,13 +215,13 @@ class Splash:
             print(f"  (splash: {e!r})")
             self._close()
 
-    # ── the frames ───────────────────────────────────────────────────────────
+    # ── frames ──
     def _frame(self):
         now = time.monotonic()
         if self._opening is None:
             finished = now - self._t0 > S.BLOOM_START + S.BLOOM_TIME + 0.1
             if finished and self._still:
-                return                             # nothing moves until the page is ready
+                return
             self._still = finished
             x, y, w, h = self._box
             strokes = pen_frame(now - self._t0, self._reduced)
@@ -292,9 +268,7 @@ class Splash:
         return bmp
 
     def _art(self, g, w, h, strokes, cx, cy, k, alpha):
-        """The drawing, its middle at (cx, cy), `k` px to the icon's unit: the
-        halos first, as one faint layer (where two cross it is no darker), then
-        the lines."""
+        """`k`: px per icon unit. Halos are one layer, so crossings are no darker."""
         from System import Array
         from System.Drawing import Color, Graphics, Pen, PointF, Rectangle
         from System.Drawing.Drawing2D import LineCap, LineJoin, SmoothingMode
@@ -332,7 +306,6 @@ class Splash:
         g.Restore(state)
 
     def _present(self, bmp, x, y, w, h, alpha=255):
-        """The bitmap as the window's picture, at (x, y) on the screen."""
         from System.Drawing import Color
         u, gd, wt = self._u, self._g, self._w
         hbmp = bmp.GetHbitmap(Color.FromArgb(0)).ToInt64()
@@ -371,13 +344,9 @@ class Splash:
             f.Dispose()
         self._wf.Application.ExitThread()
 
-    # ── the hand-over ────────────────────────────────────────────────────────
+    # ── hand-over ──
     def hand_over(self, main) -> None:
-        """Wait for the page; let the window open out of the drawing; then show
-        the real one underneath and fade the splash off. On its own thread.
-
-        WHATEVER GOES WRONG, MEDSEARCH OPENS: the last step, showing the main
-        window, runs in every case."""
+        """On its own thread. Whatever goes wrong, the main window is shown."""
         try:
             self.ready.wait(S.READY_TIMEOUT_S)
             if self._form is None:
@@ -412,10 +381,8 @@ def _rounded(x, y, w, h, r):
 
 
 def _frame_of(form):
-    """((x, y, w, h), title bar height) of the window as drawn on screen: its
-    bounds less the invisible borders Windows 10 and 11 give a resizable window.
-    DWM says exactly where those are, but only for a window on screen; for one
-    still hidden they are worked out from the system's frame metrics."""
+    """((x, y, w, h), title bar height), less Windows' invisible borders.
+    DWM knows them only for a window on screen, so a hidden one uses system metrics."""
     from ctypes import wintypes as w
     rect = w.RECT()
     hwnd = form.Handle.ToInt64()
@@ -439,7 +406,6 @@ def _frame_of(form):
 
 
 def _show_plainly(main):
-    """The main window, opaque and on screen, however the rest went."""
     try:
         form = main.native
         form.Opacity = 1.0
@@ -455,8 +421,7 @@ def _show_plainly(main):
 
 
 def _on_gui_wait(main, fn, timeout: float = 2.0):
-    """Run `fn` on pywebview's GUI thread and return what it returns; None if it
-    failed or the thread did not get to it in time."""
+    """fn's result; None if it failed or timed out."""
     from System import Action
     got, done = [], threading.Event()
 

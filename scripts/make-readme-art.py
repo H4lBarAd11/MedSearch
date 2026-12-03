@@ -1,32 +1,8 @@
 #!/usr/bin/env python3
 # MedSearch — search the medical literature, many sources at once.
 # Copyright 2026 Riccardo Nevoso. Licensed under the Apache License, Version 2.0.
-"""Draw the README's banner in the application's own house style.
-
-    .venv/bin/python scripts/make-readme-art.py
-
-GENERATED, NOT EXPORTED. A banner saved out of a design tool is a file nobody can
-change; this script is the artwork, and it reads the palette, the typeface and the
-icon from where the application keeps them. Re-run it after changing any of them.
-
-SVG, AND THE TYPEFACE TRAVELS INSIDE IT. GitHub renders a README without its
-stylesheet, so the house style can only arrive as images. The DM Sans faces the
-application ships are embedded as data URIs, with the system sans-serif stack
-behind them. DM Sans is under the SIL Open Font License, which permits embedding;
-see static/fonts/OFL.txt.
-
-THE IVORY GROUND IS PART OF THE IMAGE. On GitHub's dark theme a transparent figure
-would put ink on near-black, so the banner carries its own ground and hairline.
-
-    docs/readme/banner.svg   the icon, the wordmark, what it does, who made it
-    docs/readme/icon.png     the application icon at 256 px (from icon.icns, via sips)
-    docs/readme/social-preview.svg, .png
-                             the banner at 1280 x 640, for the picture a shared link
-                             to the repository shows (uploaded in the repository's
-                             Settings). The PNG is drawn by WebKit, through the PyObjC
-                             that the native window brings, so it needs the project's
-                             Python; any other writes the SVGs and says so.
-"""
+"""Draws the README's banner, icon and social preview in the app's palette and typeface.
+The PNG needs PyObjC. DM Sans is embedded as the OFL permits (static/fonts/OFL.txt)."""
 from __future__ import annotations
 
 import base64
@@ -60,7 +36,6 @@ def font_faces(weights=(400, 500, 800)) -> str:
 
 
 def icon_png() -> Path:
-    """icon.icns at 256 px. `sips` ships with macOS, so no imaging dependency."""
     out = OUT / "icon.png"
     subprocess.run(["sips", "-s", "format", "png", "-z", "256", "256",
                     str(ROOT / "icon.icns"), "--out", str(out)],
@@ -74,7 +49,6 @@ def banner(c: dict, icon: Path) -> str:
     body = (
         '<title>MedSearch</title>'
         f'<image x="92" y="70" width="220" height="220" href="data:image/png;base64,{png}"/>'
-        # THE WORDMARK AS THE APPLICATION DRAWS IT: Med in ink, Search in sage, 800.
         f'<text x="352" y="178" font-size="104" font-weight="800" letter-spacing="-3" '
         f'fill="{c["text"]}">Med<tspan fill="{c["wordmark"]}">Search</tspan></text>'
         f'<text x="356" y="228" font-size="27" font-weight="500" fill="{c["text"]}">'
@@ -95,9 +69,7 @@ def banner(c: dict, icon: Path) -> str:
 
 
 def social_preview(c: dict, icon: Path) -> str:
-    """The banner's layout at GitHub's 2:1 for a social preview: the icon on the
-    left, the wordmark, what it does and who made it on the right, the block
-    centred top to bottom."""
+    """GitHub's 2:1 social preview."""
     W, H = 1280, 640
     png = base64.b64encode(icon.read_bytes()).decode()
     body = (
@@ -123,9 +95,7 @@ def social_preview(c: dict, icon: Path) -> str:
 
 
 def png_of(svg: Path, out: Path, w: int, h: int) -> bool:
-    """`svg` drawn as `out`, w x h pixels, by WebKit: the engine MedSearch's own
-    window uses, so the embedded faces come out as they do there. False when
-    this Python has no PyObjC."""
+    """Drawn by WebKit; False without PyObjC."""
     try:
         from AppKit import NSApplication, NSBitmapImageRep, NSPNGFileType
         from Foundation import NSDate, NSMakeRect, NSRunLoop, NSURL
@@ -143,7 +113,7 @@ def png_of(svg: Path, out: Path, w: int, h: int) -> bool:
     spin(0.2)
     while view.isLoading():
         spin(0.1)
-    spin(0.5)                                   # the faces, decoded after the load
+    spin(0.5)                                   # fonts decode after the load
     shot = {}
     config = WKSnapshotConfiguration.alloc().init()
     config.setRect_(NSMakeRect(0, 0, w, h))
@@ -156,7 +126,7 @@ def png_of(svg: Path, out: Path, w: int, h: int) -> bool:
         raise RuntimeError(f"WebKit could not draw {svg.name}: {shot['error']}")
     rep = NSBitmapImageRep.imageRepWithData_(shot["image"].TIFFRepresentation())
     rep.representationUsingType_properties_(NSPNGFileType, {}).writeToFile_atomically_(str(out), True)
-    # A Retina screen draws two pixels to the point: brought back to w x h.
+    # A Retina screen draws two pixels to the point.
     subprocess.run(["sips", "-z", str(h), str(w), str(out)], check=True, capture_output=True)
     return True
 

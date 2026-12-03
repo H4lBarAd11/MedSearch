@@ -1,14 +1,4 @@
-"""An article window's new tabs and files, in a real WebKit page, without a window.
-
-Run by tests/test_article_windows.py in a process of its own, or directly:
-    .venv/bin/python tests/webkit/article_windows_page.py
-
-NO WINDOW, NO DOCK ICON, NOTHING BUT THIS MACHINE. The pages and files come from a
-small server on 127.0.0.1 started here; every other address is refused and written
-down. Downloads land in a temporary folder, and "open in Preview", "show in Finder"
-and the failure dialog are recorded instead of done. Prints one PASS/FAIL line per
-check and exits 1 if any failed.
-"""
+"""No window, no network; opening and revealing files is only recorded."""
 import atexit
 import http.server
 import shutil
@@ -25,7 +15,7 @@ from AppKit import NSApplication                                    # noqa: E402
 from Foundation import NSObject, NSRunLoop, NSDate, NSURL, NSMakeRect, NSURLRequest  # noqa: E402
 import WebKit                                                       # noqa: E402
 
-NSApplication.sharedApplication().setActivationPolicy_(2)          # no Dock icon
+NSApplication.sharedApplication().setActivationPolicy_(2)  # no Dock icon
 
 PDF = b"%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n"
 
@@ -65,8 +55,7 @@ class Files(http.server.BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(body)
         elif self.path.startswith(("/article-pdf", "/pdfft")):
-            # As Ovid does: the PDF only for a window the article page opened
-            # itself; anything else is sent back to the article.
+            # As Ovid does: the PDF only for a window its page opened; else back to the article.
             REFERERS.append((self.path, self.headers.get("Referer") or ""))
             if (self.headers.get("Referer") or "").endswith("/page"):
                 self._send(PDF, "application/pdf")
@@ -122,7 +111,7 @@ log = {"nav": [], "base_popup": 0, "finished": 0}
 
 
 class PywebviewDelegate(NSObject):
-    """pywebview's page delegate, reduced to what article_windows builds on."""
+    """pywebview's page delegate, reduced."""
 
     def webView_didFinishNavigation_(self, web, nav):
         log["finished"] += 1
@@ -132,13 +121,12 @@ class PywebviewDelegate(NSObject):
 
     def webView_createWebViewWithConfiguration_forNavigationAction_windowFeatures_(
             self, web, config, action, features):
-        log["base_popup"] += 1                     # pywebview: off to Safari
+        log["base_popup"] += 1  # pywebview: off to Safari
         return None
 
     def webView_decidePolicyForNavigationAction_decisionHandler_(self, web, action, handler):
         url = str(action.request().URL().absoluteString())
-        # A new tab is asked about here first, with no frame yet; pywebview lets it
-        # through, and the window itself is then asked for (createWebView…).
+        # A new tab has no frame yet; pywebview lets it through.
         if url.startswith((BASE, "blob:")) or action.targetFrame() is None:
             handler(WebKit.WKNavigationActionPolicyAllow)
         else:
@@ -174,20 +162,20 @@ sys.modules["webview.platforms.cocoa"].BrowserView = BrowserView
 import article_windows  # noqa: E402
 
 DOWNLOADS = Path(tempfile.mkdtemp(prefix="medsearch-downloads-"))
-atexit.register(shutil.rmtree, DOWNLOADS, ignore_errors=True)   # however the run ends
-(DOWNLOADS / "paper.pdf").write_bytes(b"already here")          # must not be replaced
+atexit.register(shutil.rmtree, DOWNLOADS, ignore_errors=True)
+(DOWNLOADS / "paper.pdf").write_bytes(b"already here")
 opened, revealed, failed_with, own, pages = [], [], [], [], []
 article_windows.install(lambda w: w.kind == "article", on_page=pages.append,
                         downloads=DOWNLOADS, reveal=revealed.append, open_file=opened.append,
                         fail=lambda window, reason: failed_with.append(reason),
-                        present=own.append)      # never put on screen here
+                        present=own.append)
 
 config = WebKit.WKWebViewConfiguration.alloc().init()
 config.setWebsiteDataStore_(WebKit.WKWebsiteDataStore.nonPersistentDataStore())
-# A click here is a script's, not a person's: let it open windows as a click would.
+# A script's click must open windows as a person's does.
 config.preferences().setJavaScriptCanOpenWindowsAutomatically_(True)
 delegate = BrowserView.BrowserDelegate.alloc().init()
-config.userContentController().addScriptMessageHandler_name_(delegate, "browserDelegate")  # as pywebview does
+config.userContentController().addScriptMessageHandler_name_(delegate, "browserDelegate")
 web = WebKit.WKWebView.alloc().initWithFrame_configuration_(NSMakeRect(0, 0, 800, 600), config)
 web.setNavigationDelegate_(delegate)
 web.setUIDelegate_(delegate)
@@ -213,10 +201,7 @@ def js_in(view, source):
 
 
 def load_page():
-    """The test page, loaded and ready. Not just "a load finished": a navigation
-    the step before started (the page's own PDF, a blob) can finish late on a
-    slow machine, and then the next click lands on that page instead (seen on
-    the release build's Mac, 30 Sep)."""
+    """Waits for the page, not just a load: an earlier navigation can finish late."""
     before = log["finished"]
     web.loadRequest_(NSURLRequest.requestWithURL_(NSURL.URLWithString_(BASE + "/page")))
     until(lambda: log["finished"] > before
@@ -259,7 +244,7 @@ check("a window opened by a script gets the window WebKit asked for",
       until(lambda: len(own) == 2) and until(lambda: own_url(1).endswith("/pdfft?x=1")))
 click("blank")
 check("an empty window a page fills in gets one too", until(lambda: len(own) == 3))
-# (A target="_blank" link has no opener by the browsers' own rule; window.open has.)
+# A target="_blank" link has no opener, by the browsers' rule.
 check("a window the page opens has the page as its opener",
       js_in(own[2].contentView(), "window.opener !== null && window.opener.location.pathname") == "/page")
 check("nothing went to Safari", log["base_popup"] == 0)
@@ -330,14 +315,12 @@ click("built")
 check("a PDF the page built itself is shown in the same window",
       until(lambda: str(web.URL().absoluteString()).startswith("blob:")) and len(own) == 7)
 
-# The main window keeps pywebview's own behaviour.
 _Window.kind = "main"
 load_page()
 click("tab")
 check("the main window's new-tab link still goes pywebview's way",
       until(lambda: log["base_popup"] == 1) and len(own) == 7)
 
-# ...but never leaves its page (26 Sep: the PDF viewer's Save put the PDF there).
 def stays_put(element_id):
     click(element_id)
     spin(1.0)

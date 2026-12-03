@@ -1,7 +1,4 @@
-"""The splash: what it draws, its clock, and that MedSearch opens whatever the
-splash does. No window is opened here; the hand-over runs against a stand-in
-for the main window, with the main-thread calls made inline.
-"""
+"""No window is opened; main-thread calls run inline."""
 import inspect
 import math
 import re
@@ -22,7 +19,7 @@ def _tokens(theme):
             for m in re.finditer(r"--([a-z0-9-]+):\s*#([0-9A-Fa-f]{6})", part)}
 
 
-# ── what it draws ────────────────────────────────────────────────────────────
+# ── what it draws
 
 def test_the_colours_are_the_interfaces_own():
     light, dark = _tokens("light"), _tokens("dark")
@@ -54,7 +51,7 @@ def test_the_pen_goes_spine_pages_lines_ring_handle():
 def test_the_ring_ends_where_the_handle_begins():
     ring, handle = S.PHASES[5][0][2], S.PHASES[6][0][2]
     assert math.dist(ring[-1][1:], handle[0][1:]) < 1e-6
-    assert math.dist(ring[0][1:], ring[-1][1:]) < 1e-6          # a whole circle
+    assert math.dist(ring[0][1:], ring[-1][1:]) < 1e-6
 
 
 def test_both_pages_leave_from_the_top_of_the_spine_and_come_back_to_its_foot():
@@ -70,7 +67,7 @@ def test_the_drawing_is_as_wide_as_bidss_word():
     assert right - left > bottom - top > 0
 
 
-# ── the clock ────────────────────────────────────────────────────────────────
+# ── the clock
 
 def test_the_phases_share_the_pen_end_to_end():
     spans = S.spans()
@@ -110,13 +107,12 @@ def test_the_disc_ends_as_the_whole_window():
     x, y, r = S.disc((100, 50, 1280, 888), 740, 494)
     assert (x, y) == (640, 444)
     assert r >= math.hypot(640, 444)
-    # A drawing outside the window's frame: the disc still starts on the window.
     x, y, r = S.disc((100, 50, 1280, 888), 0, 2000)
     assert (x, y) == (0, 888)
     assert r >= math.hypot(1280, 888)
 
 
-# ── the hand-over ────────────────────────────────────────────────────────────
+# ── the hand-over
 
 class _NS:
     def __init__(self):
@@ -154,9 +150,7 @@ class _Main:
 
 
 class _Panel:
-    """The splash's own window as `open` leaves it: ordered in, unseen. On the
-    Space in front or not, as `here` says look after look (its last answer
-    repeats); what is done to it is written down in `log`."""
+    """here: on the Space in front or not, look after look; the last answer repeats."""
     def __init__(self, here=(True,)):
         self.here, self.alpha, self.log = list(here), 0.0, []
 
@@ -177,7 +171,6 @@ class _Panel:
 
 @pytest.fixture
 def inline(monkeypatch):
-    """Main-thread calls made on the spot, and no real waiting."""
     slept = []
     monkeypatch.setattr(S, "_on_main_wait", lambda fn, timeout=2.0: fn())
 
@@ -198,7 +191,6 @@ def inline(monkeypatch):
 
 
 class _Clock:
-    """splash.py's `time`: sleeping moves it on, and nothing really waits."""
     def __init__(self):
         self.now, self.slept = 1000.0, []
 
@@ -298,11 +290,10 @@ def test_showing_plainly_survives_a_window_without_its_native_half():
     assert bare.shown == 1
 
 
-# ── where it plays ───────────────────────────────────────────────────────────
+# ── where it plays
 
 def test_the_splash_stays_on_one_space():
-    """On every Space, or on whichever is in front, the drawing is shown over an
-    app in full screen, while the window opens on a desktop out of sight."""
+    """On every Space it would show over a full-screen app, the window opening elsewhere."""
     every, to_front, managed, transient, stationary, cycle, auxiliary = (
         1 << 0, 1 << 1, 1 << 2, 1 << 3, 1 << 4, 1 << 6, 1 << 8)
     assert S.ONE_SPACE & managed and S.ONE_SPACE & cycle
@@ -329,8 +320,6 @@ def test_on_the_space_in_front_the_pen_sets_out_once_the_window_is_placed(clock,
 
 
 def test_from_an_app_in_full_screen_the_pen_waits_for_the_user_to_arrive(clock, monkeypatch):
-    """Placed on a desktop, the splash stays unseen until the switch there is
-    done, and only then does its clock start."""
     opened = []
     sp, main = _opened(monkeypatch, opened, here=[False] * 8 + [True]), _Main()
     sp.ready.set()
@@ -342,9 +331,7 @@ def test_from_an_app_in_full_screen_the_pen_waits_for_the_user_to_arrive(clock, 
 
 
 def test_the_waits_count_from_the_run_loop(clock, monkeypatch):
-    """The drawing goes up before the run loop turns, and macOS places it only
-    once MedSearch has finished launching: the first wait is for the main
-    thread, as long as the page is given, and the clock starts after it."""
+    """macOS places the drawing only once launching is done."""
     events = []
 
     def on_main_wait(fn, timeout=2.0):
@@ -376,14 +363,13 @@ def test_a_space_never_reached_opens_the_window_without_the_splash(clock, monkey
     sp.hand_over(main)
     assert panel.log[-2:] == ["out", "closed"] and sp._window is None
     assert "pen" not in panel.log and panel.alpha == 0.0
-    looks = round(S.ARRIVAL_S / S.ARRIVAL_POLL_S)               # the whole wait, and no more
+    looks = round(S.ARRIVAL_S / S.ARRIVAL_POLL_S)
     assert looks <= clock.slept.count(S.ARRIVAL_POLL_S) <= looks + 1
     assert S.SLIDE_S not in clock.slept and not opened
     assert main.native.alpha == 1.0 and main.native.visible and main.shown == 1
 
 
 def test_a_splash_that_could_not_be_shown_opens_nothing_out(clock, monkeypatch):
-    """The main thread's calls fail quietly, as `_on_main_wait` makes them."""
     def quietly(fn, timeout=2.0):
         try:
             return fn()
@@ -402,7 +388,7 @@ def test_a_splash_that_could_not_be_shown_opens_nothing_out(clock, monkeypatch):
     assert main.native.alpha == 1.0 and main.native.visible
 
 
-# ── the page's side ──────────────────────────────────────────────────────────
+# ── the page's side
 
 def test_the_page_tells_the_window_it_is_ready():
     js = (ROOT / "static" / "js" / "app.js").read_text(encoding="utf-8")

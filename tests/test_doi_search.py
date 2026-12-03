@@ -1,6 +1,3 @@
-"""Search by DOI: what the search box counts as DOIs, how each database is
-asked for them, Crossref for the ones no database returned, and the stream
-the page reads. Every outside service is faked."""
 import subprocess
 import sys
 from pathlib import Path
@@ -11,7 +8,7 @@ import app as A
 from conftest import BASE, article, sse_events
 
 
-# ── What counts as a DOI search ─────────────────────────────────────────────
+# ── What counts as a DOI search
 
 @pytest.mark.parametrize("query, dois", [
     ("10.1056/NEJMoa2034577", ["10.1056/NEJMoa2034577"]),
@@ -60,7 +57,7 @@ def test_a_semicolon_inside_an_old_wiley_doi_does_not_split_it():
     assert A.dois_in_query(f"{sici}; 10.1000/x") == [sici, "10.1000/x"]
 
 
-# ── How each database is asked ──────────────────────────────────────────────
+# ── How each database is asked
 
 def _asked_fn(asked, results=()):
     def fn(query, max_r, y_from, y_to, **kw):
@@ -83,7 +80,7 @@ def test_each_database_is_asked_by_its_own_doi_field_with_no_years(key, term):
 
 
 def test_only_the_records_asked_for_are_kept_in_the_order_asked():
-    # PubMed's DOI field also returns the other versions of a Cochrane review.
+    # PubMed's DOI field also returns a Cochrane review's other versions.
     got = [article(doi="10.1002/14651858.CD000031.pub2", title="v2"),
            article(doi="10.1000/B", title="b"),
            article(doi=None, title="no doi"),
@@ -95,7 +92,7 @@ def test_only_the_records_asked_for_are_kept_in_the_order_asked():
 def test_web_of_science_is_never_asked_for_more_than_a_page():
     asked = []
     A.doi_lookup("wos", _asked_fn(asked), [f"10.1000/{i}" for i in range(A.MAX_DOIS)])
-    assert asked[0][1] == A.MAX_DOIS            # its Starter API refuses a larger limit
+    assert asked[0][1] == A.MAX_DOIS  # the Starter API refuses a larger limit
 
 
 def test_clinicaltrials_cannot_be_searched_by_doi():
@@ -118,7 +115,7 @@ def test_arxiv_looks_up_only_its_own_dois_by_their_arxiv_id(monkeypatch):
                                                        "Attention Is All You Need")]
 
 
-# ── Crossref, for the DOIs no database returned ─────────────────────────────
+# ── Crossref, for the DOIs no database returned
 
 CROSSREF_WORK = {
     "DOI": "10.1007/978-3-030-58452-8_13", "type": "book-chapter",
@@ -134,12 +131,12 @@ CROSSREF_WORK = {
 
 @pytest.fixture
 def crossref(monkeypatch):
-    """A fake Crossref: {doi: (message or None, status)}. No enrichment."""
+    """{doi: (message or None, status)}; no enrichment."""
     answers = {}
     monkeypatch.setattr(A, "enrich_access", lambda arts: arts)
 
     def fetch(url, *a, **k):
-        if "esearch.fcgi" in url:                    # PubMed, for missing abstracts
+        if "esearch.fcgi" in url:
             return {"esearchresult": {"idlist": []}}, 200
         doi = A.urllib.parse.unquote(url.split("/works/", 1)[1])
         msg, status = answers.get(doi, (None, 404))
@@ -157,7 +154,7 @@ def test_a_crossref_record_reads_as_an_article(crossref):
     assert (a["year"], a["journal"], a["source"]) == ("2020", "Lecture Notes in Computer Science",
                                                       "Crossref")
     assert a["abstract"] == "Background: CO2 & more."
-    # A chapter: Crossref names only its series here, so that stands for its book.
+    # A chapter: Crossref names only its series.
     assert a["doi"] == "10.1007/978-3-030-58452-8_13" and a["pub_types"] == ["Book"]
     assert (a["book"]["kind"], a["book"]["title"]) == ("chapter", "Lecture Notes in Computer Science")
 
@@ -184,10 +181,9 @@ def test_crossref_answering_for_none_is_a_failure_not_an_absence(crossref):
         A.crossref_records(["10.1000/a"])
 
 
-# ── The search stream ───────────────────────────────────────────────────────
+# ── The search stream
 
 def _fake_sources(monkeypatch, results, asked):
-    """Every source answers from `results` and records what it was asked."""
     def make(key):
         def run(query, max_r, y_from, y_to, **kw):
             asked.append((key, query, y_from, y_to))
@@ -267,7 +263,6 @@ def test_crossref_is_asked_even_when_no_ticked_source_can_search_by_doi(client, 
 
 
 def test_crossref_is_asked_when_the_only_ticked_source_has_no_key(client, auth, monkeypatch):
-    # Nothing is left to wait for, so Crossref is started before any waiting.
     _fake_sources(monkeypatch, {}, [])
     cr = _fake_crossref(monkeypatch, known={"10.1000/a"})
     events = _search(client, auth, "10.1000/a", ["scopus"])
@@ -293,7 +288,7 @@ def test_a_doi_nobody_knows_is_reported_and_one_crossref_missed_is_told_apart(cl
     text = missing[0]["text"]
     assert "Nothing was found for 10.1000/typo" in text and "check it for a typo" in text
     assert "Crossref did not answer for 10.1000/later" in text
-    assert "10.1000/later in the databases" not in text        # never "no record" for an outage
+    assert "10.1000/later in the databases" not in text
     assert events[-1]["type"] == "done"
 
 
@@ -316,7 +311,7 @@ def test_more_dois_than_one_lookup_takes_are_refused(client, auth, monkeypatch):
                                                 f"This search has {A.MAX_DOIS + 1}."}]
 
 
-# ── The page ────────────────────────────────────────────────────────────────
+# ── The page
 
 def _webkit():
     if sys.platform != "darwin":
@@ -330,8 +325,6 @@ def _webkit():
 
 @pytest.mark.skipif(not _webkit(), reason="needs macOS WebKit")
 def test_a_doi_search_in_a_real_page():
-    """The note, the Crossref group, no Find more, and the DOI-not-found
-    dialog, in the real page (tests/webkit/doi_search_page.py), without a window."""
     root = Path(__file__).resolve().parent.parent
     r = subprocess.run([sys.executable, "-B", str(root / "tests" / "webkit" / "doi_search_page.py")],
                        capture_output=True, text=True, timeout=120, cwd=root)

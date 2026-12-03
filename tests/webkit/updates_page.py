@@ -1,13 +1,4 @@
-"""The update check in the real MedSearch page, in WebKit, without a window.
-
-Run by tests/test_routes.py in a process of its own, or directly:
-    .venv/bin/python tests/webkit/updates_page.py
-
-NO WINDOW, NO DOCK ICON, NO NETWORK. MedSearch's own server runs here on a free
-127.0.0.1 port, with HOME in a temporary folder and GitHub faked, and the page is
-loaded into a web view that is never put in a window. Prints one PASS/FAIL line
-per check and exits 1 if any failed.
-"""
+"""No window, no network; HOME is temporary."""
 import atexit
 import logging
 import os
@@ -31,12 +22,10 @@ from Foundation import NSRunLoop, NSDate, NSURL, NSURLRequest, NSMakeRect  # noq
 import WebKit                                                       # noqa: E402
 from werkzeug.serving import make_server                            # noqa: E402
 
-NSApplication.sharedApplication().setActivationPolicy_(2)          # no Dock icon
+NSApplication.sharedApplication().setActivationPolicy_(2)  # no Dock icon
 
 import app as A                                                     # noqa: E402
 
-# What GitHub has published; None = GitHub out of reach. Every question to it is
-# counted, and nothing else may leave this machine.
 published = {"version": "9.9"}
 asked = []
 
@@ -57,12 +46,10 @@ A._published_commit = published_commit
 A._github_file = github_file
 A.http_get = lambda *a, **k: (None, 0)
 A.CONFIG["onboarding_seen"] = True
-# This runs as the installed Mac app, whose every Release is up.
 A._install_kind = lambda: "mac_app"
 A._release_published = lambda version: True
 
-# NEVER the real update here: it downloads a Release and replaces an app. The
-# update fails, as one can, until the end, when it goes through.
+# Never the real update: it downloads a Release and replaces an app.
 update = {"works": False, "asked": 0}
 
 
@@ -121,7 +108,6 @@ def offered():
 
 
 def window_comes_back(throttled=False):
-    """What WebKit does when the window is shown again, as far as the page sees it."""
     if not throttled:
         js("_lastUpdateCheck = 0; 1")
     js("window.dispatchEvent(new Event('focus')); 1")
@@ -137,14 +123,13 @@ def check(name, ok):
 
 
 web.loadRequest_(NSURLRequest.requestWithURL_(NSURL.URLWithString_(f"http://127.0.0.1:{PORT}/")))
-# Not document.readyState alone: the blank page before the load is "complete" too.
+# Before the load, the blank page is "complete" too.
 check("the page loads", until(lambda: js("document.readyState === 'complete'"
                                          " && typeof autoCheckForUpdate === 'function'"), 20))
-# Outside a window WebKit never advances an animation, so a dialog would never
-# finish closing: run without them, as the page does under Reduce motion.
+# Outside a window WebKit runs no animation: a dialog would never close.
 js("Element.prototype.animate = null; 1")
 
-# ── by itself ───────────────────────────────────────────────────────────────
+# ── by itself
 check("at launch, a newer version is offered", until(lambda: is_open("updateOverlay")))
 check("with what it changes", "9.9" in offered() and "Something new." in offered())
 
@@ -194,7 +179,7 @@ check("the window coming back never offers over a PDF being read",
       len(asked) == before and not is_open("updateOverlay"))
 js("document.getElementById('pdfOverlay').classList.remove('open'); 1")
 
-# ── Settings ▸ Check for updates ────────────────────────────────────────────
+# ── Settings ▸ Check for updates
 js("openSettings(); 1")
 until(lambda: is_open("settingsOverlay"))
 line = js("document.querySelector('.settings-version').textContent") or ""
@@ -207,7 +192,7 @@ spin(0.5)
 check("the window coming back never asks over an open dialog",
       len(asked) == before and not is_open("updateOverlay"))
 
-# A failed update earlier in the session leaves its own title and button behind.
+# A failed update leaves its own title and button behind.
 js("document.getElementById('updateTitle').textContent = 'Update failed';"
    " document.getElementById('updateActions').innerHTML ="
    " '<button class=\"btn-secondary\" onclick=\"closeUpdate()\">Close</button>'; 1")
@@ -237,7 +222,7 @@ check("the button is ready again after each check", until(
                " document.getElementById('updateCheckBtn').textContent].join('|')")
     == "false|Check for updates"))
 
-# ── Update now ──────────────────────────────────────────────────────────────
+# ── Update now
 js("closeTopDialog(); closeTopDialog(); 1")
 published["version"] = "9.40"
 update["works"] = True

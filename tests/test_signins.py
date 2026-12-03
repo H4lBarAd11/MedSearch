@@ -1,7 +1,3 @@
-"""Library sign-ins: which pages may have one, when one is kept or deleted, and
-what Settings saves. None of this touches the real Keychain: the store is a
-fake, and the real web page part runs in tests/webkit/signins_page.py.
-"""
 import json
 import subprocess
 import sys
@@ -45,7 +41,7 @@ class Store:
         return True
 
 
-# ── the domain ───────────────────────────────────────────────────────────────
+# ── the domain
 
 @pytest.mark.parametrize("url,domain", CASES)
 def test_the_sign_in_domain_comes_from_the_proxy_address(url, domain):
@@ -54,7 +50,7 @@ def test_the_sign_in_domain_comes_from_the_proxy_address(url, domain):
 
 @pytest.mark.parametrize("host,ok", [
     ("idp.unitn.it", True), ("unitn.it", True), ("IDP.UNITN.IT", True),
-    ("idp.unitn.it.example.org", False),       # named to look like it
+    ("idp.unitn.it.example.org", False),
     ("notunitn.it", False), ("unitn.it.", True), ("", False),
 ])
 def test_only_the_domain_and_what_is_inside_it_are_covered(host, ok):
@@ -65,7 +61,7 @@ def test_an_empty_domain_covers_nothing():
     assert S.covers("anything.org", "") is False
 
 
-# ── which libraries ──────────────────────────────────────────────────────────
+# ── which libraries
 
 def test_only_a_ticked_library_is_remembered():
     libs = [UNITN, dict(FBK, remember_signin=False),
@@ -85,10 +81,10 @@ def test_the_library_that_owns_a_host_is_found():
 
 def test_unticked_removed_or_moved_libraries_lose_their_sign_in():
     moved = dict(FBK, url="https://ezp.elsewhere.org")
-    assert S.dropped([UNITN, FBK], [UNITN]) == ["fbk.eu"]                    # removed
+    assert S.dropped([UNITN, FBK], [UNITN]) == ["fbk.eu"]
     assert S.dropped([UNITN, FBK], [UNITN, dict(FBK, remember_signin=False)]) == ["fbk.eu"]
     assert S.dropped([UNITN, FBK], [UNITN, moved]) == ["fbk.eu"]
-    assert S.dropped([UNITN, FBK], [FBK, UNITN]) == []                       # only reordered
+    assert S.dropped([UNITN, FBK], [FBK, UNITN]) == []
 
 
 def test_a_domain_another_ticked_library_still_uses_is_kept():
@@ -96,7 +92,7 @@ def test_a_domain_another_ticked_library_still_uses_is_kept():
     assert S.dropped([UNITN, twin], [twin]) == []
 
 
-# ── what a sent form may leave behind ────────────────────────────────────────
+# ── what a sent form may leave behind
 
 def _body(u="name.surname@unitn.it", p="pw"):
     return {"medsearchSignIn": {"u": u, "p": p}}
@@ -108,10 +104,10 @@ def test_a_sign_in_sent_from_the_librarys_login_page_is_taken():
 
 
 @pytest.mark.parametrize("main,protocol,host", [
-    (False, "https", "idp.unitn.it"),                  # a frame inside the page
-    (True, "http", "idp.unitn.it"),                    # not encrypted
-    (True, "https", "idp.unitn.it.example.org"),       # somebody else's site
-    (True, "https", "www.nejm.org"),                   # a publisher's own login
+    (False, "https", "idp.unitn.it"),
+    (True, "http", "idp.unitn.it"),
+    (True, "https", "idp.unitn.it.example.org"),
+    (True, "https", "www.nejm.org"),
 ])
 def test_a_sign_in_from_anywhere_else_is_not_taken(main, protocol, host):
     assert S.take(_body(), main, protocol, host, [UNITN]) is None
@@ -129,7 +125,7 @@ def test_an_unticked_library_takes_nothing():
                   [dict(UNITN, remember_signin=False)]) is None
 
 
-# ── the store ────────────────────────────────────────────────────────────────
+# ── the store
 
 def test_a_new_sign_in_is_stored_and_an_unchanged_one_is_not_rewritten():
     store = Store()
@@ -148,7 +144,7 @@ def test_forgetting_runs_off_the_requests_thread():
             started.wait(2)
             return super().forget(domain)
     store = Slow({"fbk.eu": ("u", "p")})
-    S.forget_later(["fbk.eu"], store)                  # returns at once, though forget waits
+    S.forget_later(["fbk.eu"], store)
     assert store.forgotten == []
     started.set()
     for _ in range(200):
@@ -167,13 +163,12 @@ def test_the_suite_never_reaches_the_real_keychain():
 def test_the_fill_script_cannot_be_broken_out_of():
     js = S.fill_script('a"b', "x'); alert(1); ('\\\n</script>", "unitn.it", True)
     args = js[js.rindex("})(") + 3:-3]
-    # One JSON array, one JSON string, one boolean: the values are data.
     arr, rest = json.JSONDecoder().raw_decode(args)
     assert arr == ['a"b', "x'); alert(1); ('\\\n</script>"]
     assert rest < len(args) and args[rest:].strip() == ', "unitn.it", true'
 
 
-# ── Settings ─────────────────────────────────────────────────────────────────
+# ── Settings
 
 def _save(client, auth, libraries):
     return client.post("/settings", json={"institution_proxies": libraries},
@@ -207,7 +202,7 @@ def test_saving_other_settings_deletes_nothing(client, auth, monkeypatch):
     assert asked == [[], []]
 
 
-# ── a real page ──────────────────────────────────────────────────────────────
+# ── a real page
 
 def _webkit():
     if sys.platform != "darwin":

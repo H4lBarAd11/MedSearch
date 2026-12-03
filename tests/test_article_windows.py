@@ -1,6 +1,3 @@
-"""What an article window does with new tabs and files. The rules are tested here;
-the real WebKit part runs in tests/webkit/article_windows_page.py.
-"""
 import subprocess
 import sys
 from pathlib import Path
@@ -84,15 +81,15 @@ APP = "http://127.0.0.1:5050/?t=abc"
 
 
 @pytest.mark.parametrize("current,target,stays", [
-    (APP, "http://127.0.0.1:5050/", True),                        # its own server
+    (APP, "http://127.0.0.1:5050/", True),
     (APP, "http://127.0.0.1:5050/static/x.css", True),
-    (APP, "blob:http://127.0.0.1:5050/0f3a-11", False),           # the old Save (26 Sep)
+    (APP, "blob:http://127.0.0.1:5050/0f3a-11", False),
     (APP, "data:application/pdf;base64,JVBERi0=", False),
-    (APP, "file:///Users/me/Downloads/paper.pdf", False),         # a file dropped on it
+    (APP, "file:///Users/me/Downloads/paper.pdf", False),
     (APP, "https://doi.org/10.1016/x", False),
-    (APP, "http://127.0.0.1:5051/", False),                       # another server here
+    (APP, "http://127.0.0.1:5051/", False),
     (APP, "about:blank", False),
-    ("", "http://127.0.0.1:5050/?t=abc", True),                   # the first load
+    ("", "http://127.0.0.1:5050/?t=abc", True),
     ("about:blank", "http://127.0.0.1:5050/?t=abc", True),
 ])
 def test_medsearch_s_window_only_goes_to_its_own_server(current, target, stays):
@@ -109,7 +106,7 @@ def test_medsearch_s_window_only_goes_to_its_own_server(current, target, stays):
     (None, ""),
 ])
 def test_the_log_keeps_an_address_without_what_signs_in(url, kept):
-    """A user may attach the log to a report: no signed link or session in it."""
+    """Users may attach the log to a report: it must hold no signed link or session."""
     assert W.log_address(url) == kept
 
 
