@@ -118,6 +118,7 @@
           <button class="synthesis-close" onclick="closeSynthesis()">✕</button>
         </div>
       </div>
+      <div class="settings-hint ai-note">Written by AI: it can be wrong or leave things out. Check it against the papers. Not medical advice.</div>
       <div class="synthesis-text" id="synthesisText"></div>
     </div>
 
@@ -414,10 +415,11 @@
   <div class="panel-title">AI features</div>
   <div class="ai-row">
     <span class="ai-row-text" id="aiSwitchText">Use AI
-      <small>Summaries, synthesis, Explain and the assistant, through your {{ ai_provider_label }} key</small></span>
+      <small>Summaries, synthesis, Explain and the assistant, through {{ 'your local model' if ai_provider == 'local' else 'your ' ~ ai_provider_label ~ ' key' }}</small></span>
     <input type="checkbox" id="aiSwitch" aria-labelledby="aiSwitchText" onchange="setAI(this.checked)"{{ ' checked' if ai_on }}>
   </div>
-  <div class="settings-hint" id="aiKeyHint"{{ '' if not has_ai_key else ' hidden' }}>Needs an {{ ai_provider_label }} API key: add one in Settings.</div>
+  <div class="settings-hint" id="aiKeyHint"{{ '' if not has_ai_key else ' hidden' }}>{{ 'Needs a local model: pick one in Settings.' if ai_provider == 'local' else 'Needs an ' ~ ai_provider_label ~ ' API key: add one in Settings.' }}</div>
+  <div class="settings-hint">AI answers can be wrong or leave things out. Check them against the papers. They are not medical advice.</div>
   <div class="panel-title panel-title-2">Spending this month</div>
   <div class="ai-spend" id="aiSpend">—</div>
   <div class="ai-row">
@@ -439,6 +441,7 @@
       <div class="modal-title" id="explainTitle"></div>
     </div>
     <div class="modal-body">
+      <div class="settings-hint ai-note">Written by AI: it can be wrong or leave things out. Check it against the paper. Not medical advice.</div>
       <div class="modal-text" id="explainText">Loading…</div>
     </div>
     <div class="settings-footer">
@@ -509,8 +512,10 @@
         <div class="sort-toggle appearance-toggle" id="aiProviderToggle" role="radiogroup" aria-label="AI provider">
           <button type="button" class="sort-opt" data-provider="anthropic" onclick="setAiProvider('anthropic')">Anthropic</button>
           <button type="button" class="sort-opt" data-provider="openrouter" onclick="setAiProvider('openrouter')">OpenRouter</button>
+          <button type="button" class="sort-opt" data-provider="local" onclick="setAiProvider('local')">Local</button>
         </div>
-        <div class="settings-hint">Which service the AI features use. Anthropic and OpenRouter both answer the same requests; the key of the one you pick is the one that is used. The other key, if you have one, stays saved.</div>
+        <div class="settings-hint">Which service the AI features use. Anthropic and OpenRouter answer online and are paid by use; Local is a free model running on a computer of yours. Your saved keys stay saved whichever you pick.</div>
+        <div class="settings-hint">Any of them can be wrong or leave things out: check what the AI writes against the papers. It is not medical advice.</div>
       </div>
       <div class="settings-field" id="anthropicKeyField">
         <label>Anthropic API key (AI summaries &amp; synthesis)</label>
@@ -529,6 +534,17 @@
         <input type="text" id="set_openrouter_main" class="model-input" placeholder="anthropic/claude-sonnet-5" autocomplete="off" spellcheck="false">
         <input type="text" id="set_openrouter_fast" class="model-input" placeholder="anthropic/claude-haiku-4.5" autocomplete="off" spellcheck="false">
         <div class="settings-hint">The model for the long work (synthesis, Explain, the assistant) and the one for the per-article one-liners, named as OpenRouter names them. Find them at <a href="https://openrouter.ai/models" target="_blank" onclick="openInAppBrowser(this.href, 'OpenRouter — models'); return false">openrouter.ai/models</a>.</div>
+      </div>
+      <div class="settings-field" id="localAiField" hidden>
+        <label for="set_local_url">Server address</label>
+        <input type="text" id="set_local_url" placeholder="http://localhost:11434" autocomplete="off" autocapitalize="off" spellcheck="false" onchange="loadLocalModels()">
+        <div class="settings-hint">Install <a href="https://ollama.com/download" target="_blank" onclick="openInAppBrowser(this.href, 'Ollama'); return false">Ollama</a> or <a href="https://lmstudio.ai" target="_blank" onclick="openInAppBrowser(this.href, 'LM Studio'); return false">LM Studio</a>, both free, and download a model in it. Ollama answers at http://localhost:11434, LM Studio at http://localhost:1234 once its server is on. On an iPhone or iPad, use the address of your computer, with its server open to the network.</div>
+      </div>
+      <div class="settings-field" id="localModelField" hidden>
+        <label for="set_local_model">Model</label>
+        <select id="set_local_model"></select>
+        <div class="settings-hint" id="localModelState" role="status"></div>
+        <div class="settings-hint">Free. The text stays on the computer that runs the model, unless the model is marked online. Answers are slower than online, and a small model makes more mistakes.</div>
       </div>
       <div class="settings-field">
         <label>NCBI / PubMed API key (optional — higher rate limits)</label>
@@ -737,6 +753,7 @@
   <div class="assistant-messages" id="assistantMessages">
     <!-- messages injected here -->
   </div>
+  <div class="settings-hint ai-note">Written by AI: it can be wrong or leave things out. Check it against the papers. Not medical advice. Don't enter anything that identifies a patient.</div>
   <div class="assistant-suggestions" id="assistantSuggestions"></div>
   <div class="assistant-input-row">
     <textarea class="assistant-input" id="assistantInput" rows="1"

@@ -45,7 +45,7 @@ STACK = "'DM Sans',-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,s
 def palette() -> dict:
     """The light theme's `--token: #hex` pairs from app.css: the application's
     colours, not copies. Only the first :root block, before the dark overrides."""
-    light = CSS.read_text(encoding="utf-8").split("@media (prefers-color-scheme: dark)")[0]
+    light = CSS.read_text(encoding="utf-8").split('\n:root[data-theme="dark"]')[0]
     return {m.group(1): m.group(2) for m in
             re.finditer(r"--([a-z0-9-]+):\s*(#[0-9A-Fa-f]{6})", light)}
 

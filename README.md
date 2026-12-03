@@ -17,7 +17,7 @@ tabs.
 
 > [!NOTE]
 > **A search tool, not a source of medical advice.** MedSearch finds and organises what has
-> been published. The AI summaries, the synthesis and the assistant are aids to reading, and
+> been published. The AI summaries, the synthesis, Explain and the assistant are aids to reading, and
 > they can be wrong: check the paper before relying on anything they say.
 
 <table>
@@ -240,6 +240,7 @@ touches the Keychain, so it never asks.
 |---|---|---|
 | **Anthropic (Claude)** | [console.anthropic.com](https://console.anthropic.com) | The AI features: summaries, synthesis, Explain, the assistant |
 | **OpenRouter** (alternative to Anthropic) | [openrouter.ai/keys](https://openrouter.ai/keys) | The same AI features, through OpenRouter. Pick it under AI provider in Settings; the models it asks for can be changed to any other model on OpenRouter |
+| **Local model** (no key) | [ollama.com](https://ollama.com/download) or [lmstudio.ai](https://lmstudio.ai) | The same AI features, free, from a model on your own computer. See [A free model on your own computer](#a-free-model-on-your-own-computer) |
 | **NCBI / PubMed** | [your NCBI account settings](https://account.ncbi.nlm.nih.gov/settings/), *API Key Management* | A higher PubMed rate limit (10 requests a second instead of 3) |
 | **Scopus** | [dev.elsevier.com](https://dev.elsevier.com/apikey/manage), *Create API Key* | Scopus as a source |
 | **Web of Science** | [developer.clarivate.com](https://developer.clarivate.com) | Web of Science as a source |
@@ -296,14 +297,35 @@ one of them in as the first.
 
 ## What the AI costs
 
-The AI features talk to Anthropic by default. In **Settings ▸ AI provider** they can talk to
-OpenRouter instead: both answer the same requests, and the key of the provider picked is the
+The AI features talk to Anthropic by default. In **Settings ▸ AI provider** they can use a
+free model of your own (below), or talk to OpenRouter instead: both answer the same requests, and the key of the provider picked is the
 one that is used, while the other key, if there is one, stays saved. Under OpenRouter the
 two models MedSearch asks for can be changed to any other model on OpenRouter.
 
 The one-line summaries use the smallest Claude model, the assistant reuses a cached,
 trimmed context from one question to the next, and every answer is capped. A typical
 conversation with the assistant costs a few cents.
+
+### A free model on your own computer
+
+Under **Settings ▸ AI provider ▸ Local**, the AI features use a model that runs on your
+computer, or on another one of yours. There is no key and nothing to pay.
+
+1. Install [Ollama](https://ollama.com/download) or [LM Studio](https://lmstudio.ai), and
+   download a model in it. In LM Studio, also turn its server on.
+2. In MedSearch's Settings, pick **Local**. The address is already right for Ollama
+   (`http://localhost:11434`); for LM Studio it is `http://localhost:1234`.
+3. Pick the model from the list, and save.
+
+Other servers that speak OpenAI's language, such as llama.cpp and vLLM, work too if they
+ask for no key. On an iPhone or iPad, give the address of your computer, with the model's
+server open to your network.
+
+> [!NOTE]
+> A local model is slower, so the one-line summaries of a long result list can take several
+> minutes, and a small model makes more mistakes. If the results are too much for it to read
+> at once, MedSearch says so rather than answering from part of them, whenever the server
+> makes that possible (Ollama does; in LM Studio, load the model with enough context first).
 
 **The AI tab in the bottom bar** has the switch that turns the AI features on or off and
 shows what they have actually cost this month, counted from the token usage each reply
@@ -323,7 +345,8 @@ OpenAlex, for the suggestions while you type an author or institution, WorldCat 
 look for a book in a library, and your library's catalogue when you ask it for a book), to
 Zotero when you send results there with a Zotero key, to GitHub to check for a new version,
 and, with AI on, to the Anthropic API, or to OpenRouter instead when that is the provider
-in use. The email address set for Unpaywall goes to Unpaywall, Crossref, NCBI and Open
+in use. With a local model the AI's text goes only to the server you named; a model that
+Settings marks *online* runs on Ollama's servers, not on yours. The email address set for Unpaywall goes to Unpaywall, Crossref, NCBI and Open
 Library, as the contact they ask apps for, and nowhere else.
 
 ---

@@ -25,7 +25,7 @@ Server-Sent Events (SSE).
 import sys, os, json, re, time, threading, urllib.parse, urllib.request
 import urllib.error, xml.etree.ElementTree as ET
 import concurrent.futures, hashlib, hmac, html, random, secrets, ssl, subprocess
-import plistlib, shlex, shutil, tempfile, unicodedata
+import plistlib, queue, shlex, shutil, tempfile, unicodedata
 from datetime import datetime
 from pathlib import Path
 from xml.sax.saxutils import escape as escape_xml
@@ -163,7 +163,8 @@ CONFIG_FILE = CONFIG_DIR / "config.json"
 DEFAULTS = {
     "anthropic_api_key": "",
     "openrouter_api_key": "",
-    # Which service the AI features talk to: "anthropic" or "openrouter".
+    # Which service the AI features talk to: "anthropic", "openrouter" or
+    # "local" (a model server of the user's own: Ollama, LM Studio...).
     # The choice is the user's; it is never swapped behind their back.
     "ai_provider":      "anthropic",
     # The models asked for under OpenRouter. The defaults are the same two
@@ -171,6 +172,10 @@ DEFAULTS = {
     # them ("vendor/model"); any model on OpenRouter can be put here.
     "openrouter_model_main": "anthropic/claude-sonnet-5",
     "openrouter_model_fast": "anthropic/claude-haiku-4.5",
+    # The local model: where its server answers, and which model to ask for.
+    # No model chosen means the local AI is not set up yet.
+    "local_ai_url":     "http://localhost:11434",
+    "local_ai_model":   "",
     "pubmed_api_key":    "",
     "scopus_api_key":    "",
     "scopus_insttoken":  "",
@@ -444,14 +449,43 @@ def _config_for_disk(cfg, stored):
     return {k: ("" if k in stored else v) for k, v in cfg.items()}
 
 
+def _write_private(path, text):
+    """Write a file only this account can read, whole or not at all."""
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.unlink(missing_ok=True)
+    with os.fdopen(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as f:
+        f.write(text)
+    os.replace(tmp, path)
+
+def _keep_damaged(path):
+    """Copy a file that can't be read to <name>.damaged, so the next save
+    doesn't cost the user what is in it."""
+    try:
+        data = path.read_bytes()
+        if not data.strip():
+            return
+        n = 0
+        while True:
+            kept = path.with_name(f"{path.name}.damaged{n or ''}")
+            if not kept.exists():
+                break
+            if kept.read_bytes() == data:
+                return
+            n += 1
+        with os.fdopen(os.open(kept, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as f:
+            f.write(data)
+        print(f"  {path.name} can't be read; a copy is in {kept}")
+    except OSError as e:
+        print(f"  {path.name} can't be read, and couldn't be copied ({e})")
+
 def load_config():
     cfg = dict(DEFAULTS)
     migrated = False
     if CONFIG_FILE.exists():
         try:
-            saved = json.loads(CONFIG_FILE.read_text())
-            cfg.update(saved)
-        except Exception: pass
+            cfg.update(json.loads(CONFIG_FILE.read_text()))
+        except Exception:
+            _keep_damaged(CONFIG_FILE)
     # Keys come from the Keychain; a key still sitting in the file is one
     # saved by an older version, so it moves across and is wiped from the file.
     in_keychain = set()
@@ -482,7 +516,7 @@ def load_config():
         # persist the fix so it doesn't keep migrating each launch
         try:
             CONFIG_DIR.mkdir(parents=True, exist_ok=True)
-            CONFIG_FILE.write_text(json.dumps(_config_for_disk(cfg, in_keychain), indent=2))
+            _write_private(CONFIG_FILE, json.dumps(_config_for_disk(cfg, in_keychain), indent=2))
         except Exception: pass
     return cfg
 
@@ -506,13 +540,7 @@ def save_config(cfg):
                 _write_library_setup(cfg)
         except Exception as e:
             print(f"  library setup: not synced ({e})")
-    CONFIG_FILE.write_text(json.dumps(_config_for_disk(cfg, stored), indent=2))
-    # The file no longer holds keys, but it still holds where this person
-    # works and what they searched for: keep it to this account.
-    try:
-        os.chmod(CONFIG_FILE, 0o600)
-    except Exception:
-        pass
+    _write_private(CONFIG_FILE, json.dumps(_config_for_disk(cfg, stored), indent=2))
 
 CONFIG = load_config()
 
@@ -862,6 +890,20 @@ def is_duplicate(seen, a):
 
 def register(seen, a):
     seen.update(_dedup_keys(a))
+
+def take_retraction(listed, a):
+    """Give a listed paper the retraction another source's record of it has;
+    whether that changed it. Not across records whose DOIs or PMIDs differ: a
+    corrected paper can be republished under the retracted one's title."""
+    rank = (None, "concern", "retracted")
+    for k in ("doi", "pmid"):
+        ours, theirs = (str(x.get(k) or "").strip().lower() for x in (listed, a))
+        if ours and theirs and ours != theirs:
+            return False
+    if rank.index(a.get("retraction") or None) <= rank.index(listed.get("retraction") or None):
+        return False
+    listed["retraction"] = a["retraction"]
+    return True
 
 # ══════════════════════════════════════════════════════════════════════════════
 #  ACCESS RESOLUTION
@@ -1218,6 +1260,9 @@ PROVIDERS = {
         "headers": {"HTTP-Referer": "https://github.com/H4lBarAd11/MedSearch",
                     "X-Title": "MedSearch"},
     },
+    # The user's own server: no key, and the address is a setting (local_ai_url).
+    "local": {"label": "Local model", "url": None, "key": None,
+              "auth": None, "headers": {}},
 }
 
 # The long-form work (synthesis, Explain, the assistant) uses Sonnet; the
@@ -1339,6 +1384,8 @@ def ai_cap():
 
 
 def ai_over_cap():
+    if ai_provider() == "local":      # free, so a spending limit has nothing to stop
+        return False
     cap = ai_cap()
     return cap is not None and load_usage()["cost"] >= cap
 
@@ -1362,12 +1409,27 @@ def _provider():
     return PROVIDERS[ai_provider()]
 
 def _ai_key():
-    """The key of the provider in use, if there is one."""
-    return (CONFIG.get(_provider()["key"]) or "").strip()
+    """The key of the provider in use, if there is one (a local model has none)."""
+    setting = _provider()["key"]
+    return (CONFIG.get(setting) or "").strip() if setting else ""
+
+def ai_ready():
+    """Whether the provider in use is set up: a key, or for a local model the
+    model to ask for."""
+    if ai_provider() == "local":
+        return bool(_ai_model("main"))
+    return bool(_ai_key())
+
+def _not_ready_message():
+    if ai_provider() == "local":
+        return "No local model chosen. Pick one under AI provider in Settings."
+    return f"No API key set. Add your {_provider()['label']} key in Settings."
 
 def _ai_model(role):
     """The model to ask for under the provider in use: "main" for the long-form
     work, "fast" for the short, high-volume one."""
+    if ai_provider() == "local":
+        return (CONFIG.get("local_ai_model") or "").strip()
     if ai_provider() == "openrouter":
         setting = "openrouter_model_main" if role == "main" else "openrouter_model_fast"
         chosen = (CONFIG.get(setting) or "").strip()
@@ -1377,8 +1439,8 @@ def _ai_model(role):
     return MODEL_MAIN if role == "main" else MODEL_FAST
 
 def ai_active():
-    """AI runs only when a key exists AND the user hasn't switched AI off."""
-    return bool(_ai_key()) and CONFIG.get("ai_enabled", True)
+    """AI runs only when it is set up AND the user hasn't switched AI off."""
+    return ai_ready() and CONFIG.get("ai_enabled", True)
 
 def _sse(obj):
     return "data: " + json.dumps(obj) + "\n\n"
@@ -1390,6 +1452,9 @@ def _ai_request(payload):
     cache marker) are dropped."""
     if ai_provider() != "openrouter":
         return dict(payload)
+    return _openai_request(payload)
+
+def _openai_request(payload):
     out = {k: v for k, v in payload.items() if k not in ("system", "thinking")}
     messages = []
     system = payload.get("system")
@@ -1469,12 +1534,360 @@ def _ai_reply_text(data):
     return "".join(b.get("text", "") for b in data.get("content", [])
                    if b.get("type") == "text").strip()
 
+# ── The local model ─────────────────────────────────────────────────────────
+# A model server of the user's own (issue #4). Ollama is spoken to in its own
+# language, because only there can MedSearch say how much text the model must
+# be able to read at once. Ollama's default is small, and it drops the start of
+# a longer request without a word: a synthesis would then leave out papers and
+# look complete. Every other server (LM Studio, llama.cpp, vLLM) is spoken to
+# in OpenAI's language, which they share.
+LOCAL_AI_URL = DEFAULTS["local_ai_url"]
+_LOCAL_CTX_SIZES = (16384, 32768)    # few sizes: a new one makes Ollama reload the model
+_LOCAL_THINKING_ROOM = 1024          # a model that may think anyway needs room beyond its answer
+_LOCAL_ALWAYS_THINKS_ROOM = 4096     # and one that always does needs more
+_LOCAL_TIMEOUT = 600                 # loading a model and reading a long request take time
+_LOCAL_KIND = {}                     # address -> (when asked, kind or None)
+_LOCAL_INFO = {}                     # (address, model) -> what Ollama says about the model
+
+
+def clean_local_url(url):
+    """The server's address as MedSearch keeps it. Raises ValueError."""
+    url = str(url or "").strip()
+    if not url:
+        return LOCAL_AI_URL
+    if "://" not in url:
+        url = "http://" + url
+    url = url.rstrip("/")
+    url = re.sub(r"/(v1|api)$", "", url)
+    try:
+        u = urllib.parse.urlparse(url)
+        ok = u.scheme in ("http", "https") and u.hostname and not re.search(r"\s", url)
+        u.port                         # a port that is no number raises
+    except ValueError:
+        ok = False
+    if not ok:
+        raise ValueError("The local model's address must look like http://localhost:11434.")
+    return url
+
+def _local_url():
+    try:
+        return clean_local_url(CONFIG.get("local_ai_url"))
+    except ValueError:
+        return LOCAL_AI_URL
+
+def _local_open(url, body=None, timeout=10):
+    """Ask the local server. One on this computer or its network is reached
+    directly, never through a web proxy."""
+    req = urllib.request.Request(
+        url, data=None if body is None else json.dumps(body).encode(),
+        headers={"content-type": "application/json"}, method="GET" if body is None else "POST")
+    if _is_private_host(urllib.parse.urlparse(url).hostname):
+        return _LOCAL_OPENER.open(req, timeout=timeout)
+    return urllib.request.urlopen(req, timeout=timeout)
+
+_LOCAL_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+def _local_json(url, body=None, timeout=10):
+    with _local_open(url, body, timeout) as r:
+        data = json.loads(r.read().decode())
+    return data if isinstance(data, dict) else {}
+
+def _local_unreachable(base):
+    return (f"No local model answers at {base}. Open Ollama or LM Studio (with its server "
+            "on) and try again, or correct the address in Settings.")
+
+def _local_kind(base):
+    """"ollama" or "openai". The answer is kept a minute, a failure less: a
+    search asks for dozens of summaries, and they must not each wait."""
+    when, kind = _LOCAL_KIND.get(base, (0, None))
+    age = time.time() - when
+    if age < (60 if kind else 15):
+        if not kind:
+            raise RuntimeError(_local_unreachable(base))
+        return kind
+    try:
+        kind = "ollama" if isinstance(_local_json(base + "/api/version", timeout=5)
+                                      .get("version"), str) else "openai"
+    except urllib.error.HTTPError as e:
+        # It answers, but this is no Ollama page: another kind of server.
+        kind = "openai" if e.code in (400, 401, 403, 404, 405, 501) else None
+    except ValueError:                  # a page, not JSON
+        kind = "openai"
+    except Exception:
+        kind = None
+    _LOCAL_KIND[base] = (time.time(), kind)
+    if not kind:
+        raise RuntimeError(_local_unreachable(base))
+    return kind
+
+def local_models(base):
+    """The chat models the server offers: [{"name", "online"}]. An online one
+    is listed by Ollama but runs on Ollama's own servers. Raises RuntimeError."""
+    _LOCAL_KIND.pop(base, None)         # the user is asking now: no remembered failure
+    kind = _local_kind(base)
+    try:
+        if kind == "ollama":
+            found = [(m.get("name") or m.get("model") or "", bool(m.get("remote_host")))
+                     for m in _local_json(base + "/api/tags").get("models") or []]
+        else:
+            found = [(m.get("id") or "", False)
+                     for m in _local_json(base + "/v1/models").get("data") or []]
+    except urllib.error.HTTPError as e:
+        if e.code in (401, 403):
+            raise RuntimeError(f"The server at {base} asks for a key, which MedSearch "
+                               "can't send to a local model.")
+        raise RuntimeError(f"The server at {base} didn't list its models (error {e.code}).")
+    except Exception:
+        raise RuntimeError(f"The server at {base} didn't list its models.")
+    return [{"name": n, "online": o} for n, o in sorted(set(found))
+            if n and "embed" not in n.lower()]
+
+def _local_info(base, model):
+    """(the most tokens the model can read, whether it can think, whether it
+    always does), from Ollama."""
+    key = (base, model)
+    if key not in _LOCAL_INFO:
+        try:
+            d = _local_json(base + "/api/show", {"model": model})
+        except Exception:
+            return None, True, False    # not known: asked again next time
+        most = next((v for k, v in (d.get("model_info") or {}).items()
+                     if k.endswith(".context_length") and isinstance(v, int)), None)
+        # A model whose only choice is to think (qwen3:4b): told not to, it
+        # thinks all the same, and Ollama then hands its thinking over as part
+        # of the answer. Let it think, and the two come apart.
+        values = (d.get("thinking") or {}).get("values") or []
+        _LOCAL_INFO[key] = (most, "thinking" in (d.get("capabilities") or []),
+                            True in values and False not in values)
+    return _LOCAL_INFO[key]
+
+def _estimate_tokens(messages):
+    """On the high side: three letters a token where English runs to about
+    four, and one each for letters outside ASCII."""
+    n = 0
+    for m in messages:
+        text = m.get("content") or ""
+        plain = sum(1 for c in text if ord(c) < 128)
+        n += plain // 3 + (len(text) - plain) + 8
+    return n
+
+_LOCAL_TOO_LONG = ("This is too much text for the local model to read at once. "
+                   "Use fewer results, or a model that can read more.")
+
+def _lmstudio_context(base, model):
+    """How much LM Studio loaded the model to read, when it says so."""
+    try:
+        for m in _local_json(base + "/api/v1/models", timeout=5).get("models") or []:
+            if m.get("key") != model and model not in [
+                    i.get("id") for i in m.get("loaded_instances") or []]:
+                continue
+            sizes = [(i.get("config") or {}).get("context_length")
+                     for i in m.get("loaded_instances") or []]
+            sizes = [n for n in sizes if isinstance(n, int)]
+            return min(sizes) if sizes else None
+    except Exception:
+        pass
+    return None
+
+def _local_request(payload):
+    """(address, body, kind, most tokens the answer needs) for a local call.
+    Raises RuntimeError when the text can't all be read."""
+    base = _local_url()
+    kind = _local_kind(base)
+    body = _openai_request(payload)
+    answer = int(body.pop("max_tokens", 1024))
+    needed = _estimate_tokens(body["messages"])
+    if kind == "ollama":
+        most, thinks, always = _local_info(base, body.get("model"))
+        if thinks:
+            answer += _LOCAL_ALWAYS_THINKS_ROOM if always else _LOCAL_THINKING_ROOM
+        sizes = [min(n, most) if most else n for n in _LOCAL_CTX_SIZES]
+        size = next((n for n in sizes if n >= needed + answer), None)
+        if size is None:
+            raise RuntimeError(_LOCAL_TOO_LONG)
+        return base + "/api/chat", {
+            "model": body.get("model"), "messages": body["messages"],
+            "stream": bool(body.get("stream")), "think": always,
+            # Refuse rather than cut: never an answer from part of the text.
+            "truncate": False, "shift": False,
+            "options": {"num_ctx": size, "num_predict": answer}}, kind
+    answer += _LOCAL_THINKING_ROOM
+    loaded = _lmstudio_context(base, body.get("model"))
+    if loaded and needed + answer > loaded:
+        raise RuntimeError(f"This is too much text for the local model, which is set to read {loaded} "
+                           "tokens at once. Raise its context length in LM Studio, or use fewer results.")
+    body["max_tokens"] = answer
+    if body.get("stream"):
+        body["stream_options"] = {"include_usage": True}
+    return base + "/v1/chat/completions", body, kind
+
+def _local_error_text(e):
+    try: detail = e.read().decode(errors="replace")
+    except Exception: detail = ""
+    try:
+        err = json.loads(detail)["error"]
+        detail = err.get("message") if isinstance(err, dict) else err
+    except Exception:
+        pass
+    return _local_problem(str(detail or ""), e.code)
+
+def _local_problem(detail, code=None):
+    low = detail.lower()
+    if code == 413 or "context length" in low or "context size" in low or "longer than the context" in low:
+        return _LOCAL_TOO_LONG
+    if code == 404 and "model" in low:
+        return "The local model chosen in Settings is no longer on the server. Pick another one."
+    return f"The local model reported an error{f' ({code})' if code else ''}. {detail[:200]}".strip()
+
+class _ThinkFilter:
+    """Takes <think>...</think> out of a reply, however it is split up."""
+    def __init__(self):
+        self.held, self.inside = "", False
+
+    def feed(self, text, last=False):
+        self.held += text
+        out = ""
+        while True:
+            tag = "</think>" if self.inside else "<think>"
+            at = self.held.find(tag)
+            if at >= 0:
+                if not self.inside:
+                    out += self.held[:at]
+                self.held = self.held[at + len(tag):]
+                self.inside = not self.inside
+                continue
+            # Keep back what may be the start of a tag.
+            keep = 0 if last else next((n for n in range(len(tag) - 1, 0, -1)
+                                        if self.held.endswith(tag[:n])), 0)
+            cut = len(self.held) - keep
+            if not self.inside:
+                out += self.held[:cut]
+            self.held = self.held[cut:]
+            return out
+
+def _local_piece(data, kind):
+    """(text, finish reason, tokens in, tokens out) of a reply or part of one."""
+    if kind == "ollama":
+        return ((data.get("message") or {}).get("content") or "", data.get("done_reason"),
+                int(data.get("prompt_eval_count") or 0), int(data.get("eval_count") or 0))
+    u = data.get("usage") or {}
+    choice = (data.get("choices") or [{}])[0] or {}
+    part = choice.get("delta") or choice.get("message") or {}
+    return (part.get("content") or "", choice.get("finish_reason"),
+            int(u.get("prompt_tokens") or 0), int(u.get("completion_tokens") or 0))
+
+def _local_text(payload, feature):
+    try:
+        url, body, kind = _local_request(payload)
+        with _local_open(url, body, _LOCAL_TIMEOUT) as r:
+            data = json.loads(r.read().decode())
+    except urllib.error.HTTPError as e:
+        raise RuntimeError(_local_error_text(e))
+    except RuntimeError:
+        raise
+    except Exception as e:
+        raise RuntimeError(f"The local model didn't answer: {e}")
+    if data.get("error"):
+        err = data["error"]
+        raise RuntimeError(_local_problem(str(err.get("message") if isinstance(err, dict) else err)))
+    text, _why, used_in, used_out = _local_piece(data, kind)
+    record_usage(payload.get("model"), feature, used_in, used_out, cost=0.0)
+    text = _ThinkFilter().feed(text, last=True)
+    # Some servers leave out the opening tag: what is before the end of the
+    # thinking is thinking all the same.
+    return text.rpartition("</think>")[2].strip()
+
+def _lines_or_pause(ask, pause=10):
+    """The lines of the reply `ask` opens, as they come, and None for each
+    `pause` seconds without one: reading a long request can take a local model
+    a minute, before it answers at all, and a page that hears nothing that long
+    gives up."""
+    q, stop = queue.Queue(), threading.Event()
+    def read():
+        try:
+            with ask() as r:
+                for line in r:
+                    if stop.is_set():
+                        return          # leaving closes the reply, which stops the model
+                    q.put(("line", line))
+            q.put(("end", None))
+        except Exception as e:
+            q.put(("error", e))
+    threading.Thread(target=read, daemon=True).start()
+    try:
+        while True:
+            try:
+                what, value = q.get(timeout=pause)
+            except queue.Empty:
+                yield None
+                continue
+            if what == "end":
+                return
+            if what == "error":
+                raise value
+            yield value
+    finally:
+        stop.set()
+
+def _local_stream(payload, feature):
+    used_in = used_out = 0
+    shown, why, think = False, None, _ThinkFilter()
+    try:
+        url, body, kind = _local_request(payload)
+        for raw in _lines_or_pause(lambda: _local_open(url, body, _LOCAL_TIMEOUT)):
+            if raw is None:
+                yield ":keep-alive\n\n"
+                continue
+            line = raw.decode("utf-8", errors="replace").strip()
+            if kind == "openai":
+                if not line.startswith("data:"):
+                    continue
+                line = line[5:].strip()
+                if line == "[DONE]":
+                    break
+            try: data = json.loads(line)
+            except Exception: continue
+            if data.get("error"):
+                err = data["error"]
+                yield _sse({"type": "error", "text": _local_problem(
+                    str(err.get("message") if isinstance(err, dict) else err))})
+                why = "error"
+                break
+            text, finish, n_in, n_out = _local_piece(data, kind)
+            used_in, used_out, why = n_in or used_in, n_out or used_out, finish or why
+            text = think.feed(text)
+            if text:
+                shown = shown or bool(text.strip())
+                yield _sse({"type": "chunk", "text": text})
+        if why != "error":
+            text = think.feed("", last=True)
+            if text:
+                shown = shown or bool(text.strip())
+                yield _sse({"type": "chunk", "text": text})
+            if not shown:
+                yield _sse({"type": "error", "text": "The local model gave no answer. "
+                                                     "Try again, or pick another model in Settings."})
+            elif why == "length":
+                yield _sse({"type": "chunk", "text": "\n\n*The model ran out of room: this answer is cut short.*"})
+    except urllib.error.HTTPError as e:
+        yield _sse({"type": "error", "text": _local_error_text(e)})
+    except RuntimeError as e:
+        yield _sse({"type": "error", "text": str(e)})
+    except Exception as e:
+        yield _sse({"type": "error", "text": f"The local model didn't answer: {e}"})
+    finally:
+        if used_in or used_out:
+            record_usage(payload.get("model"), feature, used_in, used_out, cost=0.0)
+    yield _sse({"type": "done"})
+
 def ai_text(payload, timeout=30, feature="other"):
     """One non-streaming call; returns the reply text. Raises RuntimeError."""
-    if not _ai_key():
-        raise RuntimeError(f"No {_provider()['label']} API key set.")
+    if not ai_ready():
+        raise RuntimeError(_not_ready_message())
     if ai_over_cap():
         raise RuntimeError(_over_cap_message())
+    if ai_provider() == "local":
+        return _local_text(payload, feature)
     try:
         with _ai_open(payload, timeout) as r:
             data = json.loads(r.read().decode())
@@ -1494,9 +1907,8 @@ def ai_stream(payload, timeout=120, feature="other"):
     Stream one call as our own SSE events: {"type":"chunk"} per text delta,
     {"type":"error"} on failure, and always a final {"type":"done"}.
     """
-    if not _ai_key():
-        yield _sse({"type": "error",
-                    "text": f"No API key set. Add your {_provider()['label']} key in Settings."})
+    if not ai_ready():
+        yield _sse({"type": "error", "text": _not_ready_message()})
         yield _sse({"type": "done"})
         return
     if not CONFIG.get("ai_enabled", True):
@@ -1508,6 +1920,9 @@ def ai_stream(payload, timeout=120, feature="other"):
         yield _sse({"type": "done"})
         return
     payload = dict(payload, stream=True)
+    if ai_provider() == "local":
+        yield from _local_stream(payload, feature)
+        return
     # The tokens are reported in two places: the input count when the message
     # starts, the output count as it ends.
     used_in = used_out = used_cache_write = used_cache_read = 0
@@ -1585,14 +2000,36 @@ def ai_oneliner(title, abstract):
     if not ai_active() or not abstract:
         return None
     prompt = (f"Title: {title}\n\nAbstract: {abstract}\n\n"
-              "In exactly one sentence (≤25 words), state the key finding. No preamble.")
+              "In exactly one sentence (≤25 words), state the key finding. Use only the abstract, "
+              "and be exactly as certain as it is, no more and no less. If it reports one patient or "
+              "a small series, say so. No preamble, and don't count the words.")
     try:
-        return ai_text({"model": _ai_model("fast"), "max_tokens": 80,
+        text = ai_text({"model": _ai_model("fast"), "max_tokens": 80,
                         "messages": [{"role": "user", "content": prompt}]},
-                       feature="summaries") or None
+                       feature="summaries")
+        return re.sub(r"\s*[(\[]\s*\d+\s+words?\s*[)\]]\.?\s*$", "", text or "", flags=re.I) or None
     except Exception:
         # one-liners fail silently (don't spam errors per article); synthesis surfaces them
         return None
+
+_SYNTHESIS_ABSTRACTS = 60000          # characters of abstracts in one synthesis
+_SYNTHESIS_ABSTRACTS_LOCAL = 30000    # a local model reads less at once
+_SYNTHESIS_ABSTRACT_LEAST = 400       # each abstract gets this much, however many there are
+
+def _fit_abstracts(abstracts, room):
+    """The abstracts, whole if they fit in `room` characters together; else the
+    longest are cut, and say so."""
+    most = max(map(len, abstracts), default=0)
+    if sum(map(len, abstracts)) > room:
+        most, left = 0, room
+        for i, n in enumerate(sorted(map(len, abstracts))):
+            share = left // (len(abstracts) - i)
+            if n > share:
+                most = share
+                break
+            left -= n
+        most = max(most, _SYNTHESIS_ABSTRACT_LEAST)
+    return [t if len(t) <= most else t[:most] + " [cut here]" for t in abstracts]
 
 def ai_synthesis_stream(query, articles):
     """Generator that yields SSE chunks for the synthesis."""
@@ -1601,18 +2038,29 @@ def ai_synthesis_stream(query, articles):
         yield _sse({"type": "done"})
         return
     parts = []
-    for i, a in enumerate(articles, 1):
-        ol = f" → {a['oneliner']}" if a.get("oneliner") else ""
+    texts = _fit_abstracts([a.get("abstract") or "" for a in articles],
+                           _SYNTHESIS_ABSTRACTS_LOCAL if ai_provider() == "local"
+                           else _SYNTHESIS_ABSTRACTS)
+    for i, (a, text) in enumerate(zip(articles, texts), 1):
+        # A one-line summary only stands in for a missing abstract: the
+        # abstract itself is better evidence than what the AI made of it.
+        ol = f" → {a['oneliner']}" if a.get("oneliner") and not text else ""
         flag = " [RETRACTED]" if a.get("retraction") == "retracted" else ""
         parts.append(f"[{i}] {a['title']}{flag} ({a['year']}, {a['source']})\n"
                      f"    Authors: {a.get('authors','Unknown')}{ol}\n"
-                     f"    Abstract: {(a.get('abstract') or '')[:400]}")
+                     f"    Abstract: {text or 'none'}")
     prompt = (f'Literature search query: "{query}"\n\n'
               f"{len(articles)} articles:\n\n" + "\n\n".join(parts) + "\n\n"
               "Write a comprehensive academic synthesis (3–5 paragraphs). Cover: state of evidence, "
               "key findings, consensus, controversies/gaps, clinical implications. "
-              "Reference articles by [number]. Do not rely on any article marked [RETRACTED]; "
-              "if one is relevant, say that it was retracted.")
+              "Reference articles by [number]. Use only what is written above: no outside knowledge, "
+              "and no claim, number, method or cause that the cited abstract doesn't state. Where an "
+              "abstract hedges, hedge. Say which findings come from one patient, a small series or a "
+              "review. If the articles don't settle a point, say so."
+              # Said only when one is: told of it otherwise, a model called a sound paper retracted.
+              + (" Do not rely on any article marked [RETRACTED]; "
+                 "if one is relevant, say that it was retracted."
+                 if any(a.get("retraction") == "retracted" for a in articles) else ""))
     yield from ai_stream({"model": _ai_model("main"), "max_tokens": 2000, **_NO_THINKING,
                           "messages": [{"role": "user", "content": prompt}]},
                          timeout=120, feature="syntheses")
@@ -1625,7 +2073,11 @@ def ai_explain_stream(article):
               f"{note}\n"
               "Explain this paper for a medical professional. Cover:\n"
               "1. Research question and why it matters\n2. Methodology\n"
-              "3. Main findings\n4. Limitations and biases\n5. Clinical implications")
+              "3. Main findings\n4. Limitations and biases\n5. Clinical implications\n\n"
+              "You have only the abstract. Use only what it says: don't guess the study design, "
+              "numbers, mechanisms, limitations or advice. Where it says nothing on a point, write "
+              "\"Not stated in the abstract.\" Keep its caution, and say if it is one patient or a "
+              "small series. Offer no surgical or treatment advice of your own.")
     yield from ai_stream({"model": _ai_model("main"), "max_tokens": 1500, **_NO_THINKING,
                           "messages": [{"role": "user", "content": prompt}]},
                          timeout=120, feature="explanations")
@@ -3582,6 +4034,7 @@ def merge_articles(groups):
                 hit = dict(a, found_in=[])
                 merged.append(hit)
             else:
+                take_retraction(hit, a)
                 for k in ("doi", "pmid", "abstract", "cited_by"):
                     if not hit.get(k) and a.get(k):
                         hit[k] = a[k]
@@ -4152,11 +4605,18 @@ def do_export(articles, query, fmt, synthesis="", base=None):
         with exports_folder() as folder:
             return do_export(articles, query, fmt, synthesis, base=folder)
     paths = []
+    # The AI's own text travels with its warning: an exported file is read,
+    # and passed on, away from MedSearch.
+    ai_note = ("Written by AI: it can be wrong or leave things out. "
+               "Check it against the papers. Not medical advice.")
     if fmt in ("md", "all"):
         p = base / f"medsearch_{safe}_{ts}.md"
         lines = [f"# MedSearch Results\n\n**Query:** {query}  \n"
                  f"**Date:** {datetime.now().strftime('%Y-%m-%d %H:%M')}  \n"
-                 f"**Articles:** {len(articles)}\n\n---\n"]
+                 f"**Articles:** {len(articles)}\n\n"
+                 + (f"> **AI summaries and syntheses in this file.** {ai_note}\n\n"
+                    if synthesis or any(a.get("oneliner") for a in articles) else "")
+                 + "---\n"]
         for i, a in enumerate(articles, 1):
             lines.append(f"## {i}. {a['title']}\n")
             if a.get("retraction") == "retracted":
@@ -4180,9 +4640,9 @@ def do_export(articles, query, fmt, synthesis="", base=None):
                     lines.append(f"**{where}:** {page}  \n")
             if a.get("doi"): lines.append(f"**DOI:** https://doi.org/{a['doi']}  \n")
             if a.get("pmid"): lines.append(f"**PMID:** {a['pmid']}  \n")
-            if a.get("oneliner"): lines.append(f"**Summary:** _{a['oneliner']}_  \n")
+            if a.get("oneliner"): lines.append(f"**AI summary:** _{a['oneliner']}_  \n")
             lines.append(f"\n{a.get('abstract','')}\n\n---\n")
-        if synthesis: lines.append(f"\n## AI Synthesis\n\n{synthesis}\n")
+        if synthesis: lines.append(f"\n## AI Synthesis\n\n> {ai_note}\n\n{synthesis}\n")
         p.write_text("".join(lines), encoding="utf-8"); paths.append(str(p))
     if fmt in ("bib", "all"):
         p = base / f"medsearch_{safe}_{ts}.bib"
@@ -4313,6 +4773,8 @@ def article_to_zotero_item(a):
     if a.get("pmid"):
         # store PMID in the Extra field, a common convention
         extra.append(f"PMID: {a['pmid']}")
+    if a.get("retraction") == "retracted":
+        extra.append("RETRACTED")
     if extra:
         item["extra"] = "\n".join(extra)
     return item
@@ -4501,7 +4963,8 @@ def _asset_version():
     embedded browser caches static files, and after an update it must never
     pair the new HTML with yesterday's script."""
     h = hashlib.sha256()
-    for rel in ("static/css/app.css", "static/js/boot.js", "static/js/app.js"):
+    for rel in ("static/css/app.css", "static/css/touch.css",
+                "static/js/boot.js", "static/js/app.js"):
         try:
             h.update((RESOURCE_DIR / rel).read_bytes())
         except OSError:
@@ -4553,7 +5016,7 @@ def remember_sources():
 @app.route("/")
 def index():
     pull_library_setup()      # the other device's libraries, if newer (iCloud Keychain)
-    has_key = bool(_ai_key())
+    has_key = ai_ready()
     ai_pref = CONFIG.get("ai_enabled", True)
     # Optional deep-link from a launch with --query: /?q=...&src=...
     auto_query  = (request.args.get("q") or "").strip()
@@ -4638,6 +5101,15 @@ def usage_report():
                     "cap": ai_cap(), "cap_on": ai_cap_on(), "cap_amount": ai_cap_amount(),
                     "over_cap": ai_over_cap()})
 
+
+@app.route("/ai/local/models", methods=["POST"])
+def ai_local_models():
+    """The models the local server offers, for the list in Settings."""
+    try:
+        base = clean_local_url(_json_body().get("url"))
+        return jsonify({"ok": True, "url": base, "models": local_models(base)})
+    except (ValueError, RuntimeError) as e:
+        return jsonify({"ok": False, "message": str(e)})
 
 @app.route("/ai/toggle", methods=["POST"])
 def ai_toggle():
@@ -5027,19 +5499,28 @@ def _stage_mac_app(dmg, folder, version):
 def _swap_script(pid, staged, target):
     """Once process `pid` has gone: `staged` becomes `target` (the old one kept
     until the new one is in place, and put back if it could not be), then the
-    app at `target` opens."""
+    app at `target` opens. The exports live in the app (exports_folder): they
+    move in after the signature was checked without them, and if they can't,
+    the old app goes back with them. An old app still holding exports is never
+    deleted."""
     q = lambda p: shlex.quote(str(p))
     old = Path(target).parent / ".MedSearch-old.app"
     return (f"while kill -0 {pid} 2>/dev/null; do sleep 0.2; done; "
+            f"if [ -d {q(old)}/Contents/Exports ] && [ -d {q(target)} ]; then "
+            f"mkdir -p {q(target)}/Contents/Exports; "
+            f"find {q(old)}/Contents/Exports -mindepth 1 -maxdepth 1 "
+            f"-exec mv -n {{}} {q(target)}/Contents/Exports/ \\;; "
+            f"rmdir {q(old)}/Contents/Exports 2>/dev/null; fi; "
+            f"if [ -d {q(old)}/Contents/Exports ]; then open {q(target)}; exit 1; fi; "
             f"rm -rf {q(old)}; "
             f"if [ -e {q(target)} ]; then "
             f"if mv {q(target)} {q(old)}; then "
             f"if mv {q(staged)} {q(target)}; then "
-            # The exports live in the app (exports_folder): they move into
-            # the new one, after its signature was checked without them.
-            f"if [ -d {q(old)}/Contents/Exports ]; then "
-            f"mv {q(old)}/Contents/Exports {q(target)}/Contents/Exports; fi; "
-            f"rm -rf {q(old)}; else mv {q(old)} {q(target)}; fi; "
+            f"if [ -d {q(old)}/Contents/Exports ] && "
+            f"! mv {q(old)}/Contents/Exports {q(target)}/Contents/Exports; then "
+            f"mv {q(target)} {q(staged)} && mv {q(old)} {q(target)}; "
+            f"else rm -rf {q(old)}; fi; "
+            f"else mv {q(old)} {q(target)}; fi; "
             f"fi; "
             f"else mv {q(staged)} {q(target)}; fi; "
             f"open {q(target)}")
@@ -5379,11 +5860,15 @@ def search_stream():
         return arts, total
 
     def generate():
-        seen = set()
+        seen, owner = set(), {}              # owner: dedup key → the listed paper
+        def file_under(a, listed):
+            register(seen, a)
+            for k in _dedup_keys(a):
+                owner.setdefault(k, listed)
         if load_more:
             all_results = list(SESSION["articles"])
             for a in all_results:
-                register(seen, a)
+                file_under(a, a)
         else:
             all_results = []
         ai_on = ai_active()
@@ -5394,7 +5879,9 @@ def search_stream():
             yield _sse({"type": "doi_lookup", "dois": dois})
 
         src_pool = concurrent.futures.ThreadPoolExecutor(max_workers=len(selected) + 1)
-        ai_pool  = concurrent.futures.ThreadPoolExecutor(max_workers=8)
+        # A local model answers one or two at a time; more would only queue.
+        ai_pool  = concurrent.futures.ThreadPoolExecutor(
+            max_workers=2 if ai_provider() == "local" else 8)
         pending  = {}          # future → ("mesh",) | ("src", key) | ("ol", idx)
         finished = {}          # key → (results, total, error_text, note)
         released = set()
@@ -5433,9 +5920,14 @@ def search_stream():
                         if is_duplicate(seen, a):
                             # Its own DOI and title count too, so a third copy
                             # that matches only this one is caught as well.
-                            register(seen, a)
+                            keys = [k for k in _dedup_keys(a) if not k.startswith(("bare:", "sub:"))]
+                            listed = next(owner[k] for k in keys + [_work_keys(a)[1]] if k in owner)
+                            file_under(a, listed)
+                            if take_retraction(listed, a):
+                                yield _sse({"type": "retraction", "idx": listed["_idx"],
+                                            "retraction": listed["retraction"]})
                             continue
-                        register(seen, a)
+                        file_under(a, a)
                         a["_idx"] = len(all_results)
                         all_results.append(a)
                         fresh.append(a)
@@ -6359,8 +6851,10 @@ def settings():
     if request.method == "POST":
         data = _json_body()
         # Checked before anything is saved: a refused one saves nothing.
-        resources = libraries = None
+        resources = libraries = local_url = None
         try:
+            if "local_ai_url" in data:
+                local_url = clean_local_url(data["local_ai_url"])
             if "library_resources" in data:
                 resources = _clean_library_resources(data["library_resources"])
             if isinstance(data.get("institution_proxies"), list):
@@ -6395,6 +6889,10 @@ def settings():
             p = str(data["ai_provider"] or "").strip().lower()
             if p in PROVIDERS:
                 CONFIG["ai_provider"] = p
+        if local_url is not None:
+            CONFIG["local_ai_url"] = local_url
+        if isinstance(data.get("local_ai_model"), str):      # none chosen is a choice too
+            CONFIG["local_ai_model"] = data["local_ai_model"].strip()[:200]
         for k in ("openrouter_model_main", "openrouter_model_fast"):
             if isinstance(data.get(k), str) and data[k].strip():
                 CONFIG[k] = data[k].strip()
@@ -6427,7 +6925,7 @@ def settings():
     # they are.
     safe = {}
     plain = ("unpaywall_email", "ai_provider", "openrouter_model_main",
-             "openrouter_model_fast")
+             "openrouter_model_fast", "local_ai_url", "local_ai_model")
     for k, v in CONFIG.items():
         if not isinstance(v, str):
             continue
@@ -6443,7 +6941,7 @@ def settings():
     safe["active_proxy"] = CONFIG.get("active_proxy", 0)
     safe["ai_monthly_cap"] = ai_cap_amount()
     safe["ai_cap_on"] = ai_cap_on()
-    safe["has_ai_key"] = bool(_ai_key())
+    safe["has_ai_key"] = ai_ready()
     safe["ai_enabled"] = bool(CONFIG.get("ai_enabled", True))
     safe["can_open_at_login"] = _open_at_login_supported()
     safe["open_at_login"] = _open_at_login_enabled()
@@ -6474,13 +6972,18 @@ SAVED_FILE = CONFIG_DIR / "saved_searches.json"
 
 def load_saved():
     if SAVED_FILE.exists():
-        try: return json.loads(SAVED_FILE.read_text())
-        except Exception: return []
+        try:
+            items = json.loads(SAVED_FILE.read_text())
+            if isinstance(items, list):
+                return items
+        except Exception:
+            pass
+        _keep_damaged(SAVED_FILE)
     return []
 
 def write_saved(items):
     CONFIG_DIR.mkdir(parents=True, exist_ok=True)
-    SAVED_FILE.write_text(json.dumps(items, indent=2))
+    _write_private(SAVED_FILE, json.dumps(items, indent=2))
 
 @app.template_global()
 def describe_saved(s):
@@ -6548,10 +7051,8 @@ def saved_add():
         "institution": _saved_person(data.get("institution"), "institution"),
         "created":   datetime.now().strftime("%Y-%m-%d"),
     }
-    # avoid exact duplicates (same name, query and filters)
-    if not any(s["name"] == entry["name"] and s["query"] == entry["query"]
-               and s.get("author") == entry["author"]
-               and s.get("institution") == entry["institution"] for s in items):
+    same = [k for k in entry if k not in ("id", "created")]
+    if not any(all(s.get(k) == entry[k] for k in same) for s in items):
         items.append(entry)
         write_saved(items)
     return jsonify({"ok": True, "saved": items})
@@ -6640,12 +7141,6 @@ def _window_size(size, minimum):
     size, minimum = _screen_fit(size, minimum, area[2:])
     return size, minimum, (int(area[0] + (area[2] - size[0]) / 2),
                            int(area[1] + (area[3] - size[1]) / 2))
-
-def _write_private(path, text):
-    """Write a file only this user can read (the token file)."""
-    fd = os.open(str(path), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w") as f:
-        f.write(text)
 
 if __name__ == "__main__":
     import socket, argparse

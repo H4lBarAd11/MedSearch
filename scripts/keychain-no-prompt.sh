@@ -21,7 +21,9 @@
 set -u
 
 SERVICE="MedSearch"
-ACCOUNTS=(anthropic_api_key openrouter_api_key pubmed_api_key scopus_api_key scopus_insttoken wos_api_key)
+ACCOUNTS=(anthropic_api_key openrouter_api_key pubmed_api_key scopus_api_key scopus_insttoken wos_api_key
+          ieee_api_key semantic_scholar_api_key openalex_api_key core_api_key google_books_api_key
+          zotero_api_key)
 
 if [ "$(uname)" != "Darwin" ]; then
   echo "  This is a macOS script (there is no Keychain elsewhere)."

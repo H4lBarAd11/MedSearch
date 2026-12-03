@@ -4,6 +4,16 @@ The newest version first. MedSearch shows the entry for a new version in the
 update prompt, so this file is what a user reads before choosing to update:
 one line per change, in plain words, no internals.
 
+## 2.8
+
+- The AI can use a free model on your own computer, with no key: install Ollama or LM Studio, then pick Local under AI provider in Settings and choose the model. The monthly limit doesn't apply to it.
+- Everything the AI writes now says so, and reminds you to check it against the papers: on screen, in the setup guide and in exported files.
+- The AI keeps closer to the papers: it is told to use only the abstract, to say what the abstract doesn't state, and to say when a paper is one patient or a small series. A synthesis now reads whole abstracts where they fit, so it costs a little more with Anthropic or OpenRouter.
+- A paper that any database marks as retracted is marked in the results. Before, the mark could be lost when another database returned the same paper first. Retracted papers sent to Zotero say so there too.
+- Updating on the Mac can no longer delete your exports if they can't be moved into the new version: the old version stays.
+- If the settings file or the saved searches get damaged, MedSearch keeps a copy of the damaged file instead of overwriting it.
+- Two saved searches can share a name if their years, databases or other choices differ. Before, the second was dropped without a word.
+
 ## 2.7
 
 - Windows on ARM: MedSearch has its own Setup for PCs with an ARM processor, such as a Surface with Snapdragon, and runs there natively instead of under emulation. The first time, Setup installs Microsoft's .NET Desktop Runtime if the PC doesn't have it, which asks for an administrator. Once .NET is on the PC, updates move an ARM PC that ran the other Setup over to this one.

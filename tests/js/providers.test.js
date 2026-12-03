@@ -7,7 +7,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { load } from "./load.mjs";
 
-const fns = load(["renderAiProvider", "setAiProvider", "closeSettings"]);
+const fns = load(["renderAiProvider", "setAiProvider", "closeSettings", "_aiNeeds", "loadLocalModels", "escHtml"]);
 
 // The page around it, faked: the provider toggle, the two key fields, the
 // models, and the AI panel's words.
@@ -29,7 +29,11 @@ function fakePage() {
 function setup(provider) {
   const page = fakePage();
   globalThis.MS = {aiProvider: provider};
-  globalThis.AI_PROVIDERS = {anthropic: {label: "Anthropic"}, openrouter: {label: "OpenRouter"}};
+  globalThis.AI_PROVIDERS = {anthropic: {label: "Anthropic"}, openrouter: {label: "OpenRouter"},
+                             local: {label: "Local model"}};
+  globalThis._localAsked = 0;
+  globalThis.localModel = "";
+  globalThis.fetch = async () => ({json: async () => ({ok: true, models: []})});
   globalThis.aiProvider = provider;
   return page;
 }
@@ -93,4 +97,42 @@ test("a saved provider stays the one that was saved", () => {
   fns.setAiProvider("openrouter");
   fns.closeSettings();
   assert.equal(globalThis.aiProvider, "openrouter");
+});
+
+test("picking Local shows the server and the model, and no key", () => {
+  const {els} = setup("anthropic");
+  fns.setAiProvider("local");
+  assert.equal(els.localAiField.hidden, false);
+  assert.equal(els.localModelField.hidden, false);
+  assert.equal(els.anthropicKeyField.hidden, true);
+  assert.equal(els.openrouterKeyField.hidden, true);
+  assert.match(els.aiKeyHint.textContent, /local model/);
+});
+
+// The list of models, as the server answers.
+async function listed(answer, saved) {
+  const {els} = setup("local");
+  globalThis.localModel = saved;
+  globalThis.fetch = async () => ({json: async () => answer});
+  for (const id of ["set_local_model", "set_local_url"]) els[id] = {id, value: ""};
+  await fns.loadLocalModels();
+  return els;
+}
+
+test("the models are listed, and the online ones say so", async () => {
+  const els = await listed({ok: true, models: [{name: "a<b", online: false}, {name: "c", online: true}]}, "c");
+  assert.match(els.set_local_model.innerHTML, /a&lt;b/);
+  assert.match(els.set_local_model.innerHTML, /c \(online\)/);
+  assert.equal(els.set_local_model.value, "c");
+});
+
+test("the saved model stays listed while its server is off", async () => {
+  const els = await listed({ok: false, message: "No local model answers"}, "mine");
+  assert.match(els.set_local_model.innerHTML, /value="mine"/);
+  assert.equal(els.localModelState.textContent, "No local model answers");
+});
+
+test("a server with no model says what to do", async () => {
+  const els = await listed({ok: true, models: []}, "");
+  assert.match(els.localModelState.textContent, /Download one/);
 });

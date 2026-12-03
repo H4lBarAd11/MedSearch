@@ -100,7 +100,7 @@ test("a book has Find in a library and its Open Library page; a Bookshelf book a
 // ── A book's row, as the results list draws it ──────────────────────────────
 
 const { makeCard } = load(["escHtml", "escAttr", "ico", "freeCopyButton", "borrowButton",
-                           "worldcatUrl", "libraryOpenUrl", "libraryButtons", "makeCard"]);
+                           "worldcatUrl", "libraryOpenUrl", "libraryButtons", "retractionNote", "makeCard"]);
 
 function rowButtons(a, library = null) {
   globalThis.document = {createElement: () => ({classList: {add() {}}, innerHTML: ""})};

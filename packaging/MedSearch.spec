@@ -84,5 +84,9 @@ if not WINDOWS:
             "CFBundleVersion": VERSION,
             "LSMinimumSystemVersion": "12.0",
             "NSHighResolutionCapable": True,
+            # Asked once by macOS, and only if a local AI model on another
+            # computer is used.
+            "NSLocalNetworkUsageDescription":
+                "MedSearch connects to the AI model on your own computer, if you choose one in Settings.",
         },
     )

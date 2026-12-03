@@ -15,7 +15,7 @@ const ONBOARD_CONTENT = {
         title: '<svg class=\"ico\" aria-hidden=\"true\"><use href=\"#i-key\"/></svg> Set up your API key (for AI features)',
         steps: [
           '{Click} <strong>Settings</strong> in the bar {window}.',
-          'Pick <strong>Anthropic</strong> or <strong>OpenRouter</strong> as the AI provider and paste its key: <a href="https://console.anthropic.com" target="_blank">console.anthropic.com</a> or <a href="https://openrouter.ai/keys" target="_blank">openrouter.ai</a>. It enables AI summaries and synthesis.',
+          'Pick <strong>Anthropic</strong> or <strong>OpenRouter</strong> as the AI provider and paste its key: <a href="https://console.anthropic.com" target="_blank">console.anthropic.com</a> or <a href="https://openrouter.ai/keys" target="_blank">openrouter.ai</a>. It enables AI summaries and synthesis. Or pick <strong>Local</strong> for a free model on your own computer, with no key.',
           '{Click} <strong>Save</strong>. That\'s the only key you need for the AI features.',
         ],
       },
@@ -38,6 +38,7 @@ const ONBOARD_CONTENT = {
         ],
       },
     ],
+    noteAi: '<strong>AI can be wrong.</strong> Summaries, syntheses, explanations and the assistant can make mistakes or leave things out. Check them against the papers. They are not medical advice.',
     note: '<strong>Optional keys:</strong> Scopus, Web of Science, IEEE Xplore, Semantic Scholar and Google Books need a key to be searched; keys for PubMed, OpenAlex and CORE raise their limits. Everything else works without them.',
     note2: '<strong>Scopus &amp; Web of Science:</strong> these only work from your <strong>institution\'s network</strong>. From home, connect to your university VPN, or ask your library for an Elsevier "institutional token" and add it in Settings. If you see a 401 error, you\'re off-network.',
   },
@@ -51,7 +52,7 @@ const ONBOARD_CONTENT = {
         title: '<svg class=\"ico\" aria-hidden=\"true\"><use href=\"#i-key\"/></svg> Configura la tua chiave API (per le funzioni IA)',
         steps: [
           '{Click} <strong>Settings</strong> nella barra {window}.',
-          'Scegli <strong>Anthropic</strong> o <strong>OpenRouter</strong> come provider IA e incolla la sua chiave: <a href="https://console.anthropic.com" target="_blank">console.anthropic.com</a> oppure <a href="https://openrouter.ai/keys" target="_blank">openrouter.ai</a>. Attiva i riassunti e la sintesi IA.',
+          'Scegli <strong>Anthropic</strong> o <strong>OpenRouter</strong> come provider IA e incolla la sua chiave: <a href="https://console.anthropic.com" target="_blank">console.anthropic.com</a> oppure <a href="https://openrouter.ai/keys" target="_blank">openrouter.ai</a>. Attiva i riassunti e la sintesi IA. Oppure scegli <strong>Local</strong> per un modello gratuito sul tuo computer, senza chiave.',
           '{Click} <strong>Save</strong>. È l\'unica chiave necessaria per le funzioni IA.',
         ],
       },
@@ -74,6 +75,7 @@ const ONBOARD_CONTENT = {
         ],
       },
     ],
+    noteAi: '<strong>L\'IA può sbagliare.</strong> Riassunti, sintesi, spiegazioni e assistente possono contenere errori o omettere informazioni. Verifica sempre sugli articoli. Non sono un parere medico.',
     note: '<strong>Chiavi opzionali:</strong> Scopus, Web of Science, IEEE Xplore, Semantic Scholar e Google Books richiedono una chiave per essere cercati; le chiavi di PubMed, OpenAlex e CORE alzano i loro limiti. Tutto il resto funziona anche senza.',
     note2: '<strong>Scopus e Web of Science:</strong> funzionano solo dalla <strong>rete della tua istituzione</strong>. Da casa, connettiti alla VPN dell\'università, oppure chiedi alla biblioteca un "institutional token" Elsevier e inseriscilo nelle Impostazioni. Se vedi un errore 401, sei fuori dalla rete.',
   },
@@ -121,6 +123,7 @@ function renderOnboardBody() {
     });
     html += `</div>`;
   });
+  html += `<div class="onboard-note">${t.noteAi}</div>`;
   html += `<div class="onboard-note">${t.note}</div>`;
   if (t.note2) html += `<div class="onboard-note onboard-note-warn">${t.note2}</div>`;
   document.getElementById('onboardBody').innerHTML = html;
@@ -1488,6 +1491,9 @@ function handleSearchEvent(ev) {
   else if (ev.type === 'oneliner') {
     patchOneliner(ev.idx, ev.text);
   }
+  else if (ev.type === 'retraction') {
+    patchRetraction(ev.idx, ev.retraction);
+  }
   else if (ev.type === 'source_done') {
     // Don't clobber an error message that source_error already displayed
     if (!erroredSources.has(ev.source)) {
@@ -1567,7 +1573,29 @@ function sortGroupsByDate() {
   });
 }
 
+const AI_SUMMARY_NOTE = 'Written by AI from the abstract. It can be wrong: check the paper.';
+
 // Patch a one-liner into an already-displayed card
+function retractionNote(kind) {
+  if (kind === 'retracted') {
+    return `<div class="retraction-note retracted" role="note"><strong>Retracted.</strong> This paper has been retracted; do not rely on its findings.</div>`;
+  }
+  if (kind === 'concern') {
+    return `<div class="retraction-note concern" role="note"><strong>Expression of concern.</strong> The journal has published a concern about this paper.</div>`;
+  }
+  return '';
+}
+
+// Another source's record of a paper already shown says it was retracted.
+function patchRetraction(idx, kind) {
+  if (allArticles[idx]) allArticles[idx].retraction = kind;
+  const card = document.getElementById('card_' + idx);
+  if (!card) return;
+  card.classList.toggle('is-retracted', kind === 'retracted');
+  const old = card.querySelector('.retraction-note');
+  if (old) old.remove();
+  card.insertAdjacentHTML('afterbegin', retractionNote(kind));
+}
 function patchOneliner(idx, text) {
   if (allArticles[idx]) allArticles[idx].oneliner = text;
   const card = document.getElementById('card_' + idx);
@@ -1587,7 +1615,8 @@ function patchOneliner(idx, text) {
       card.appendChild(slot);
     }
   }
-  slot.innerHTML = `${ico('sparkle')} ${escHtml(text)}`;
+  slot.title = AI_SUMMARY_NOTE;
+  slot.innerHTML = `${ico('sparkle')} AI summary: ${escHtml(text)}`;
   slot.style.animation = 'fadeInUp 0.25s ease';
 }
 
@@ -1859,16 +1888,11 @@ function makeCard(a) {
     .map(t => `<span class="meta-tag ptype">${escHtml(t)}</span>`).join(' ');
   // A retraction is stated on the card itself, above everything the reader
   // might otherwise quote from it.
-  let retraction = '';
-  if (a.retraction === 'retracted') {
-    card.classList.add('is-retracted');
-    retraction = `<div class="retraction-note retracted" role="note"><strong>Retracted.</strong> This paper has been retracted; do not rely on its findings.</div>`;
-  } else if (a.retraction === 'concern') {
-    retraction = `<div class="retraction-note concern" role="note"><strong>Expression of concern.</strong> The journal has published a concern about this paper.</div>`;
-  }
+  if (a.retraction === 'retracted') card.classList.add('is-retracted');
+  const retraction = retractionNote(a.retraction);
   const abstract = a.abstract || '';
   const oneliner = a.oneliner
-    ? `<div class="ai-oneliner">${ico('sparkle')} ${escHtml(a.oneliner)}</div>` : '';
+    ? `<div class="ai-oneliner" title="${AI_SUMMARY_NOTE}">${ico('sparkle')} AI summary: ${escHtml(a.oneliner)}</div>` : '';
 
   card.innerHTML = `
     ${retraction}
@@ -1963,14 +1987,17 @@ let aiEnabled = MS.aiOn;
 let aiHasKey = MS.hasAiKey;     // follows a Settings save (saveSettings)
 let assistantOpen = false;   // declared here so applyAIState() can read it safely on load
 
-// ── The AI provider: Anthropic directly, or OpenRouter in front of it ───────
-// Both answer the same requests, so the choice is only about where the key
+// ── The AI provider: Anthropic directly, OpenRouter in front of it, or a
+// model on a computer of the user's own ─────────────────────────────────────
+// All answer the same requests, so the choice is only about where the key
 // lives and which model is asked for. It is the user's own choice: a provider
 // with no key is never swapped for the other one behind their back.
 const AI_PROVIDERS = {
   anthropic:  {label: 'Anthropic'},
   openrouter: {label: 'OpenRouter'},
+  local:      {label: 'Local model'},
 };
+let localModel = '';       // the local model saved, kept listed while its server is off
 let aiProvider = AI_PROVIDERS[MS.aiProvider] ? MS.aiProvider : 'anthropic';
 
 // Show the key field and the models of the provider in use, and leave the
@@ -1989,16 +2016,59 @@ function renderAiProvider() {
   if (anth) anth.hidden = aiProvider !== 'anthropic';
   if (orr)  orr.hidden  = aiProvider !== 'openrouter';
   if (mod)  mod.hidden  = aiProvider !== 'openrouter';
+  const local = aiProvider === 'local';
+  for (const id of ['localAiField', 'localModelField']) {
+    const el = document.getElementById(id);
+    if (el) el.hidden = !local;
+  }
   // The AI panel says whose key it needs.
   const small = document.querySelector('#aiSwitchText small');
-  if (small) small.textContent = `Summaries, synthesis, Explain and the assistant, through your ${label} key`;
+  if (small) small.textContent = `Summaries, synthesis, Explain and the assistant, through ${local ? 'your local model' : `your ${label} key`}`;
   const hint = document.getElementById('aiKeyHint');
-  if (hint) hint.textContent = `Needs an ${label} API key: add one in Settings.`;
+  if (hint) hint.textContent = _aiNeeds();
+}
+function _aiNeeds() {
+  return aiProvider === 'local' ? 'Needs a local model: pick one in Settings.'
+                                : `Needs an ${AI_PROVIDERS[aiProvider].label} API key: add one in Settings.`;
+}
+
+// The models the local server offers. The one saved stays in the list even
+// when the server is off, so saving Settings then doesn't lose it.
+let _localAsked = 0;
+async function loadLocalModels() {
+  const sel = document.getElementById('set_local_model');
+  const state = document.getElementById('localModelState');
+  if (!sel || !state) return;
+  const asked = ++_localAsked;
+  const chosen = sel.value || localModel;
+  state.textContent = 'Looking for models…';
+  let res;
+  try {
+    res = await (await fetch('/ai/local/models', {
+      method: 'POST',
+      headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({url: document.getElementById('set_local_url').value.trim()})
+    })).json();
+  } catch (e) {
+    res = {ok: false, message: 'MedSearch did not answer.'};
+  }
+  if (asked !== _localAsked) return;        // the address changed meanwhile
+  const models = res.ok ? res.models : [];
+  const options = models.map(m => [m.name, m.online ? `${m.name} (online)` : m.name]);
+  if (chosen && !models.some(m => m.name === chosen))
+    options.unshift([chosen, res.ok ? `${chosen} (not on this server)` : chosen]);
+  sel.innerHTML = options.length
+    ? options.map(([v, text]) => `<option value="${escHtml(v)}">${escHtml(text)}</option>`).join('')
+    : '<option value="">No model</option>';
+  if (chosen) sel.value = chosen;
+  state.textContent = !res.ok ? res.message
+    : models.length ? '' : 'The server is on, but has no model yet. Download one in its app.';
 }
 function setAiProvider(value) {
   if (!AI_PROVIDERS[value]) return;
   aiProvider = value;
   renderAiProvider();
+  if (value === 'local') loadLocalModels();
 }
 renderAiProvider();
 
@@ -2008,7 +2078,8 @@ function setAI(on) {
   if (on && !aiHasKey && !aiEnabled) {
     const sw = document.getElementById('aiSwitch');
     if (sw) sw.checked = false;
-    fail(`Add your ${AI_PROVIDERS[aiProvider].label} API key in Settings to use AI features.`);
+    fail(aiProvider === 'local' ? 'Pick a local model in Settings to use AI features.'
+      : `Add your ${AI_PROVIDERS[aiProvider].label} API key in Settings to use AI features.`);
     closePanels(true);
     openSettings();
     return;
@@ -2066,7 +2137,8 @@ function _showAICap(capOn, amount, cost, overCap) {
   if (row) row.classList.toggle('off', !capOn);
   const state = document.getElementById('aiCapState');
   if (state) {
-    if (!capOn) state.textContent = 'No limit.';
+    if (aiProvider === 'local') state.textContent = 'Not used now: a local model is free.';
+    else if (!capOn) state.textContent = 'No limit.';
     else if (overCap) state.textContent = 'Reached: the AI is paused until you raise it.';
     else state.textContent = `$${(Math.max(0, amount - (cost || 0))).toFixed(2)} left this month.`;
   }
@@ -2969,6 +3041,11 @@ async function openSettings() {
     const fastModel = document.getElementById('set_openrouter_fast');
     if (mainModel) mainModel.value = s.openrouter_model_main || '';
     if (fastModel) fastModel.value = s.openrouter_model_fast || '';
+    localModel = s.local_ai_model || '';
+    document.getElementById('set_local_url').value = s.local_ai_url || '';
+    document.getElementById('set_local_model').innerHTML =
+      localModel ? `<option value="${escHtml(localModel)}">${escHtml(localModel)}</option>` : '';
+    if (aiProvider === 'local') loadLocalModels();
   } catch(e) {}
   renderProxyRows();
   resourceDraft = {on: [...(libraryResources.on || [])],
@@ -3199,6 +3276,12 @@ async function saveSettings() {
   const orFast = document.getElementById('set_openrouter_fast');
   if (orMain && orMain.value.trim()) payload.openrouter_model_main = orMain.value.trim();
   if (orFast && orFast.value.trim()) payload.openrouter_model_fast = orFast.value.trim();
+  // The local model: its server's address, and the model (the one saved, if
+  // the list was never filled).
+  if (aiProvider === 'local') {
+    payload.local_ai_url = document.getElementById('set_local_url').value.trim();
+    payload.local_ai_model = document.getElementById('set_local_model').value || localModel;
+  }
   // Proxies: send the full list (drop empty rows) + the active index.
   // Persist proxies that have a URL. Keep the `id` for predefined institutions
   // so their URL rehydrates into the right slot on reload (and isn't duplicated

@@ -6,7 +6,7 @@
 [tool.briefcase]
 project_name = "MedSearch"
 bundle = "com.halbarad"
-version = "2.5"
+version = "2.7"
 url = "https://github.com/H4lBarAd11/MedSearch"
 license = "Apache-2.0"
 license-files = ["../LICENSE"]
@@ -53,6 +53,8 @@ supported = true
 # The page is served by the app itself on 127.0.0.1, which App Transport
 # Security otherwise refuses as plain http.
 info."NSAppTransportSecurity" = { NSAllowsLocalNetworking = true }
+# Asked once by iOS, and only if a local AI model on the network is used.
+info."NSLocalNetworkUsageDescription" = "MedSearch connects to the AI model on your own computer, if you choose one in Settings."
 # The launch screen's ground: the interface's ivory (app.css --bg), under
 # the drawing of the book, as on the Mac. patch_xcode.py lays it out.
 splash_background_color = "#F9F8EF"

@@ -826,6 +826,9 @@ body {
   -webkit-line-clamp: unset;
 }
 
+/* What every AI text carries: that AI wrote it, and to check it. */
+.settings-hint.ai-note { margin: 0 0 10px; }
+.assistant-panel .settings-hint.ai-note { margin: 0; padding: 6px 16px; }
 .ai-oneliner {
   background: var(--purple-tint);
   border-left: 2px solid var(--purple);
@@ -1527,6 +1530,7 @@ body {
   margin-top: 4px;
 }
 
+.settings-field select,
 .settings-field input:not([type=radio]):not([type=checkbox]) {
   width: 100%;
   background: var(--input-bg);
@@ -1539,8 +1543,11 @@ body {
   outline: none;
   transition: border-color var(--transition);
 }
+.settings-field select:focus,
 .settings-field input:not([type=radio]):not([type=checkbox]):focus { border-color: var(--accent); }
 .settings-field input:not([type=radio])::placeholder { color: var(--text3); }
+/* A list is as tall as the fields around it: WebKit ignores its padding */
+.settings-field select { height: 39px; }
 /* A field with a key already saved gets a green-tinted cue */
 .settings-field input.has-saved {
   border-color: var(--green);
