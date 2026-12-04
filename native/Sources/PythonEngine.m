@@ -21,7 +21,8 @@ static NSString *pythonError(void) {
 static NSString *call(NSString *dataDir, NSString **error) {
     PyObject *module = PyImport_ImportModule("native_engine");
     PyObject *value = !module ? NULL
-        : dataDir ? PyObject_CallMethod(module, "start", "s", dataDir.fileSystemRepresentation)
+        // The app's own data has no folder of its own: "", which fileSystemRepresentation refuses.
+        : dataDir ? PyObject_CallMethod(module, "start", "s", dataDir.length ? dataDir.fileSystemRepresentation : "")
         : PyObject_CallMethod(module, "serve", NULL);
     const char *utf8 = value ? PyUnicode_AsUTF8(value) : NULL;
     NSString *answer = utf8 ? @(utf8) : nil;

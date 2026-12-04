@@ -114,7 +114,9 @@ actor Engine {
     /// The engine's own folder: the user's, or a trial's.
     nonisolated static var dataFolder: URL {
         let trial = Bundle.main.object(forInfoDictionaryKey: "MedSearchDataHome") as? String ?? ""
-        let home = trial.isEmpty ? URL.homeDirectory : URL.applicationSupportDirectory.appending(path: trial)
+        // HOME, as the engine reads it.
+        let user = ProcessInfo.processInfo.environment["HOME"].map { URL(filePath: $0) } ?? URL.homeDirectory
+        let home = trial.isEmpty ? user : URL.applicationSupportDirectory.appending(path: trial)
         return home.appending(path: ".medsearch")
     }
     #endif

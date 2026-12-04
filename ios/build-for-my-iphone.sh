@@ -164,6 +164,10 @@ if [ "$NATIVE" = 1 ]; then
   : > "$LOG"
   if ! MEDSEARCH_NATIVE_BUILD="$NB" PYTHON="$PY" "$IOS/../native/build.sh" --iphone-app "$TEAM" "$BUNDLE" "$DEVICE" >>"$LOG" 2>&1; then
     cat "$NB/build.log" >>"$LOG" 2>/dev/null || true
+    if grep -q "Unable to find a destination" "$LOG"; then
+      fail "Xcode can't reach the $(printf '%s' "$DEVICES" | awk -F'\t' -v u="$DEVICE" '$1==u {print $2}') right now. Plug it into the Mac with a cable
+  (or put it on the Mac's Wi-Fi), unlock it, and run this again."
+    fi
     grep -E "error:|Unable to find a destination|not available|No Account|No profiles" "$LOG" | sort -u | tail -8 >&2 || tail -20 "$LOG" >&2
     if grep -q -E "(Preparing|Connecting to) .*Xcode will continue" "$LOG"; then
       fail "Xcode is still getting the device ready for development: the first time only, and it
