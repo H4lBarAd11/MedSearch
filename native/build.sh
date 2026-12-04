@@ -2,10 +2,11 @@
 # Copyright 2026 Riccardo Nevoso. Licensed under the Apache License, Version 2.0.
 # Builds the native app.   build.sh          a trial for this Mac, with its own data: ~/Downloads/MedSearch Trial.app
 #                          build.sh --app    MedSearch itself, with the user's data and keys: dist/native/MedSearch.app
+#                                            and dist/MedSearch-<version>-mac26.dmg
 #                          build.sh --iphone a trial, signed and installed on the connected iPhone
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-B="$HOME/Library/Caches/medsearch-native-trial"          # no spaces: Xcode's scripts need that
+B="${MEDSEARCH_NATIVE_BUILD:-$HOME/Library/Caches/medsearch-native-trial}"   # no spaces: Xcode's scripts need that
 PY_URL="https://github.com/beeware/Python-Apple-support/releases/download/3.14-b12"
 MAC_SHA=c64f6431e336f3f7a830194a2a1aad1129077da51688d9d8807bfb3b52d73138
 XC="$ROOT/ios/build/medsearch/ios/xcode"
@@ -31,13 +32,21 @@ if [ ! -d "$B/Support/mac/Python.xcframework" ]; then
   echo "$MAC_SHA  $B/mac.tar.gz" | shasum -a 256 -c - >/dev/null || { echo "The Python download doesn't match its checksum."; exit 1; }
   tar xzf "$B/mac.tar.gz" -C "$B/Support/mac"
 fi
+# Intel-only launchers the app never runs; the app is for Apple silicon.
+find "$B/Support/mac/Python.xcframework" -name "python3*-intel64" -delete
 # rubicon-objc: the Keychain, without PyObjC.
 [ -d "$B/Support/mac/packages/rubicon" ] || { rm -rf "$B/Support/mac/packages"; "$PY" -m pip install -q --target "$B/Support/mac/packages" --only-binary=:all: \
   --python-version 3.14 --platform macosx_11_0_arm64 "flask>=3.0" certifi rubicon-objc; }
-# The project names both platforms' Python, so the iPhone's must be there for a Mac build too.
-[ -d "$XC/Support/Python.xcframework" ] || { echo "Build the current iPhone app once first (ios/build-for-my-iphone.sh): the trial reuses its Python."; exit 1; }
-rm -rf "$B/Support/ios"; mkdir -p "$B/Support/ios/packages"; cp -R "$XC/Support/Python.xcframework" "$B/Support/ios/"
-for p in blinker certifi click flask itsdangerous jinja2 markupsafe rubicon werkzeug; do cp -R "$XC/MedSearch/app_packages.iphoneos/$p" "$B/Support/ios/packages/"; done
+# The iPhone's Python comes from the current iPhone app. A Mac build needs it only named in the project.
+rm -rf "$B/Support/ios"; mkdir -p "$B/Support/ios/packages"
+if [ -d "$XC/Support/Python.xcframework" ]; then
+  cp -R "$XC/Support/Python.xcframework" "$B/Support/ios/"
+  for p in blinker certifi click flask itsdangerous jinja2 markupsafe rubicon werkzeug; do cp -R "$XC/MedSearch/app_packages.iphoneos/$p" "$B/Support/ios/packages/"; done
+elif [ "${1:-}" = "--iphone" ]; then
+  echo "Build the current iPhone app once first (ios/build-for-my-iphone.sh): the iPhone build reuses its Python."; exit 1
+else
+  mkdir -p "$B/Support/ios/Python.xcframework"
+fi
 cd "$B"; xcodegen generate --quiet
 TRIAL=(PRODUCT_NAME="MedSearch Trial" MEDSEARCH_DATA_HOME=MedSearchNativeTrial)
 build() { xcodebuild -project MedSearch.xcodeproj -configuration Release -derivedDataPath "$B/dd" \
@@ -64,7 +73,13 @@ elif [ "${1:-}" = "--app" ]; then
   ditto "$B/dd/Build/Products/Release/MedSearch.app" "$ROOT/dist/native/MedSearch.app"
   # MEDSEARCH_TEAM=<team id> signs it for the keys in iCloud Keychain, as packaging/build-mac.sh does.
   [ -z "${MEDSEARCH_TEAM:-}" ] || "$ROOT/packaging/sign-mac.sh" "$ROOT/dist/native/MedSearch.app"
-  echo "Built: $ROOT/dist/native/MedSearch.app"
+  # Beside the web-page app's MedSearch-<version>-mac.dmg in a Release.
+  STAGE="$(mktemp -d)"; trap 'rm -rf "$STAGE"' EXIT
+  ditto "$ROOT/dist/native/MedSearch.app" "$STAGE/MedSearch.app"
+  ln -s /Applications "$STAGE/Applications"
+  DMG="$ROOT/dist/MedSearch-$VERSION-mac26.dmg"; rm -f "$DMG"
+  hdiutil create -volname "MedSearch" -srcfolder "$STAGE" -format UDZO -ov "$DMG" >/dev/null
+  echo "Built: $ROOT/dist/native/MedSearch.app and $DMG"
 else
   build -scheme MedSearch-macOS "${TRIAL[@]}" PRODUCT_BUNDLE_IDENTIFIER=com.halbarad.medsearch.trial.mac
   rm -rf "$HOME/Downloads/MedSearch Trial.app"

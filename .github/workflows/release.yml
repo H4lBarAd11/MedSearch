@@ -118,6 +118,71 @@ jobs:
           path: shots/
           if-no-files-found: ignore
 
+  mac-native:
+    # The native app, for macOS 26 on Apple silicon. Intel Macs and older macOS keep the web-page app,
+    # which offers the move to this one where it can run.
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ env.PYTHON_SERIES }}
+
+      - name: XcodeGen
+        run: |
+          xcodebuild -version
+          brew install xcodegen
+
+      - name: The model runner
+        run: packaging/build-llama.sh
+
+      - name: Build the app and the .dmg
+        run: native/build.sh --app
+
+      - name: Every part runs on Apple silicon, from macOS 26
+        run: python packaging/check_mac_app.py dist/native/MedSearch.app --archs arm64 --min-macos 26.0
+
+      - name: Install from the .dmg and start it
+        run: |
+          set -euo pipefail
+          V=$(tr -d '[:space:]' < VERSION)
+          mkdir -p shots
+          hdiutil attach -nobrowse -readonly -mountpoint "$RUNNER_TEMP/dmg" "dist/MedSearch-$V-mac26.dmg"
+          ditto "$RUNNER_TEMP/dmg/MedSearch.app" /Applications/MedSearch.app
+          hdiutil detach "$RUNNER_TEMP/dmg"
+          codesign --verify --deep --strict /Applications/MedSearch.app
+          H="$RUNNER_TEMP/home"; mkdir -p "$H"
+          open --env HOME="$H" --env MEDSEARCH_KEYCHAIN=0 /Applications/MedSearch.app
+          APP=/Applications/MedSearch.app/Contents/MacOS/MedSearch
+          PID=""; PORT=""
+          for i in $(seq 30); do PID=$(pgrep -f "$APP" | head -1 || true); [ -n "$PID" ] && break; sleep 1; done
+          [ -n "$PID" ] || { echo "MedSearch did not start"; exit 1; }
+          # The engine listens on a port of its own choosing.
+          for i in $(seq 90); do
+            PORT=$(lsof -a -p "$PID" -iTCP -sTCP:LISTEN -nP -Fn 2>/dev/null | sed -n 's/^n.*://p' | head -1)
+            [ -n "$PORT" ] && break; sleep 1
+          done
+          [ -n "$PORT" ] || { echo "MedSearch's engine did not start within 90 s"; exit 1; }
+          for i in $(seq 30); do curl -fs "http://127.0.0.1:$PORT/ping" > ping.json && break; sleep 1; done
+          python -c "import json,sys; v=json.load(open('ping.json'))['version']; print('running', v); sys.exit(v != '$V')"
+          sleep 5; screencapture -x shots/mac26-window.png || true
+          osascript -e 'tell application id "com.halbarad.medsearch" to quit' || true
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: installer-mac26
+          path: dist/MedSearch-*-mac26.dmg
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: screenshots-mac26
+          path: shots/
+          if-no-files-found: ignore
+
   windows:
     # clr-loader 0.3.1 has no .NET Framework loader for arm64, so that build uses the Desktop Runtime.
     strategy:
@@ -347,7 +412,7 @@ jobs:
           if-no-files-found: ignore
 
   release:
-    needs: [mac, windows]
+    needs: [mac, mac-native, windows]
     if: ${{ github.event_name == 'push' || inputs.publish }}
     runs-on: ubuntu-latest
     permissions:
@@ -375,4 +440,5 @@ jobs:
           awk -v head="## $V" '$0 == head { on = 1; next } /^## / { on = 0 } on' CHANGELOG.md > notes.md
           [ -s notes.md ] || echo "MedSearch $V." > notes.md
           gh release create "v$V" --target "$GITHUB_SHA" --title "MedSearch $V" --notes-file notes.md \
-            "dist/MedSearch-$V-mac.dmg" "dist/MedSearch-$V-Setup.exe" "dist/MedSearch-$V-Setup-arm64.exe"
+            "dist/MedSearch-$V-mac.dmg" "dist/MedSearch-$V-mac26.dmg" \
+            "dist/MedSearch-$V-Setup.exe" "dist/MedSearch-$V-Setup-arm64.exe"
