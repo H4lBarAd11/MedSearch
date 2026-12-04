@@ -626,6 +626,7 @@
         <label>Updates</label>
         <div class="settings-version">This is MedSearch {{ app_version }}.</div>
         <button class="btn-secondary update-check-btn" id="updateCheckBtn" onclick="checkForUpdatesNow()">Check for updates</button>
+        {% if not on_windows %}<button class="btn-secondary update-check-btn" id="moveBtn" type="button" hidden onclick="checkMove(true)">Move to the new MedSearch…</button>{% endif %}
       </div>{% else %}<div class="settings-field">
         <div class="settings-version">This is MedSearch {{ app_version }}.</div>
       </div>{% endif %}

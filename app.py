@@ -5272,6 +5272,86 @@ def _replace_and_exit(plan):
     finally:
         os._exit(0)
 
+# ── Moving to the native app ─────────────────────────────────────────────────
+# The web-page app stays for Intel Macs, older macOS and Windows. On macOS 26 with Apple silicon
+# it offers to replace itself with the native app of its own version.
+
+def _native_capable():
+    """Darwin 25 is macOS 26. The kernel's version, unlike the system's, is not faked for an app
+    built against an older SDK; sysctl says Apple silicon even under Rosetta."""
+    if sys.platform != "darwin":
+        return False
+    try:
+        if int(os.uname().release.split(".")[0]) < 25:
+            return False
+        r = subprocess.run(["/usr/sbin/sysctl", "-n", "hw.optional.arm64"],
+                           capture_output=True, text=True, timeout=5)
+        return r.stdout.strip() == "1"
+    except Exception:
+        return False
+
+def _move_offered():
+    return _install_kind() == "mac_app" and _native_capable()
+
+@app.route("/move/check")
+def move_check():
+    if not _move_offered():
+        return jsonify({"offer": False})
+    local = get_local_version()
+    published = _head_ok(_release_url(local, "darwin", native=True)) is True
+    return jsonify({"offer": published, "version": local,
+                    "deferred": published and CONFIG.get("move_later") == _today()})
+
+@app.route("/move/later", methods=["POST"])
+def move_later():
+    CONFIG["move_later"] = _today()
+    save_config(CONFIG)
+    return jsonify({"ok": True})
+
+def _exports_to_downloads():
+    """The native app saves to Downloads and has no folder inside itself."""
+    inside = _exports_in_app()
+    if inside is None:
+        return
+    files = [f for f in inside.iterdir() if not f.name.startswith(".")]
+    if not files:
+        return
+    into = Path.home() / "Downloads" / "MedSearch exports"
+    into.mkdir(parents=True, exist_ok=True)
+    for f in files:
+        # A name already taken stays where it is, and goes along inside the new app.
+        if not (into / f.name).exists():
+            try:
+                shutil.move(str(f), str(into / f.name))
+            except OSError:
+                pass
+
+@app.route("/move/apply", methods=["POST"])
+def move_apply():
+    if not _move_offered():
+        return jsonify({"ok": False, "message": "The new MedSearch needs macOS 26 on a Mac with "
+                                                "Apple silicon."}), 200
+    local = get_local_version()
+    try:
+        bundle = _mac_bundle_to_replace()
+        with tempfile.TemporaryDirectory() as tmp:
+            dmg = Path(tmp) / _asset_name(local, "darwin", native=True)
+            _download(_release_url(local, "darwin", native=True), dmg)
+            staged = _stage_mac_app(dmg, bundle.parent, local)
+    except UpdateRefused as e:
+        return jsonify({"ok": False, "message": str(e)}), 200
+    # The download is not signed by the team, so it reads keys only from the login keychain.
+    try:
+        secrets_store.copy_to_login_keychain(SECRET_KEYS)
+    except Exception as e:
+        print(f"  (keys not copied for the new app: {e})")
+    try:
+        _exports_to_downloads()
+    except Exception as e:
+        print(f"  (exports left in the app: {e})")
+    threading.Thread(target=_replace_and_exit, args=(("mac", staged, bundle),), daemon=True).start()
+    return jsonify({"ok": True})
+
 # ── Uninstall ────────────────────────────────────────────────────────────────
 # Waits for the quit, so nothing written on the way out comes back.
 # API keys and library sign-ins are kept.
@@ -5375,6 +5455,19 @@ def _check_published(version):
                             "Try again in a few minutes.")
     return local
 
+def _mac_bundle_to_replace():
+    bundle = _this_bundle()
+    where = str(bundle)
+    if "/AppTranslocation/" in where or where.startswith("/Volumes/"):
+        raise UpdateRefused("MedSearch is running from where it was downloaded, which "
+                            "macOS keeps read-only. Drag MedSearch into Applications, "
+                            "open it from there, and update again.")
+    if not os.access(bundle.parent, os.W_OK):
+        raise UpdateRefused(f"This Mac's user can't change {bundle.parent}, so MedSearch "
+                            "can't replace itself there. Download the new version from "
+                            "GitHub and drag it into Applications.")
+    return bundle
+
 def _update_installed(kind):
     version = _published_version()
     try:
@@ -5383,16 +5476,7 @@ def _update_installed(kind):
             return jsonify({"ok": True, "new_version": local, "unchanged": True,
                             "message": f"Already up to date (version {local})."})
         if kind in ("mac_app", "mac_native"):
-            bundle = _this_bundle()
-            where = str(bundle)
-            if "/AppTranslocation/" in where or where.startswith("/Volumes/"):
-                raise UpdateRefused("MedSearch is running from where it was downloaded, which "
-                                    "macOS keeps read-only. Drag MedSearch into Applications, "
-                                    "open it from there, and update again.")
-            if not os.access(bundle.parent, os.W_OK):
-                raise UpdateRefused(f"This Mac's user can't change {bundle.parent}, so MedSearch "
-                                    "can't replace itself there. Download the new version from "
-                                    "GitHub and drag it into Applications.")
+            bundle = _mac_bundle_to_replace()
             with tempfile.TemporaryDirectory() as tmp:
                 dmg = Path(tmp) / _asset_name(version, "darwin")
                 _download(_release_url(version, "darwin"), dmg)

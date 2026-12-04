@@ -166,6 +166,7 @@ function checkForUpdate(manual) {
     .then(data => {
       const verdict = updateVerdict(data, manual);
       if (verdict === 'offer') showUpdateOffer(data);
+      else if (!manual) checkMove(false);
       else if (verdict === 'latest') showToast(`MedSearch ${data.local} is the latest version.`, 'green');
       else if (verdict === 'unreachable') fail("MedSearch couldn't reach GitHub, where its updates are published. "
                                                + 'Check the internet connection and try again.', "Couldn't check for updates");
@@ -217,6 +218,10 @@ function showUpdateOffer(data) {
 }
 
 function closeUpdate() {
+  if (_moveOffered) {
+    fetch('/move/later', {method: 'POST'}).catch(() => {});
+    _moveOffered = false;
+  }
   if (_updateOffered) {
     fetch('/update/later', {
       method: 'POST', headers: {'Content-Type': 'application/json'},
@@ -271,6 +276,60 @@ function applyUpdate() {
       document.getElementById('updateText').textContent = 'Could not reach the update service: ' + e.message;
       document.getElementById('updateActions').style.display = 'flex';
     });
+}
+
+// ── The native app, on macOS 26 with Apple silicon ──
+// Later, or closing the offer, puts it off for the day; Settings offers it at any time.
+let _moveOffered = false;
+
+function checkMove(manual) {
+  return fetch('/move/check')
+    .then(r => r.json())
+    .catch(() => null)
+    .then(data => {
+      const btn = document.getElementById('moveBtn');
+      if (btn) btn.hidden = !(data && data.offer);
+      if (data && data.offer && (manual || !data.deferred)) showMoveOffer(data);
+    });
+}
+
+function showMoveOffer(data) {
+  document.getElementById('updateTitle').textContent = 'A new MedSearch for this Mac';
+  document.getElementById('updateProgress').style.display = 'none';
+  document.getElementById('updateText').innerHTML =
+    `MedSearch ${escHtml(data.version)} also comes as an app made for macOS 26: the same searches, sources and AI, `
+    + `drawn by macOS itself.<br><br>Moving keeps your settings, history, saved searches, API keys and remembered `
+    + `library sign-ins; macOS may ask once to let the new app read the sign-ins. Exports saved in MedSearch go to `
+    + `a “MedSearch exports” folder in Downloads.<br><br>MedSearch closes and opens the new app.`;
+  const actions = document.getElementById('updateActions');
+  actions.style.display = 'flex';
+  actions.innerHTML = '<button class="btn-secondary" onclick="closeUpdate()">Later</button>'
+    + '<button class="btn-primary" onclick="applyMove()">Move to the new MedSearch</button>';
+  _moveOffered = true;
+  openOverlay('updateOverlay');
+}
+
+function applyMove() {
+  _moveOffered = false;
+  document.getElementById('updateActions').style.display = 'none';
+  document.getElementById('updateProgress').style.display = 'flex';
+  document.getElementById('updateProgressText').textContent = 'Downloading the new MedSearch…';
+  const failed = message => {
+    _moveOffered = true;
+    document.getElementById('updateProgress').style.display = 'none';
+    document.getElementById('updateTitle').textContent = "Couldn't move to the new MedSearch";
+    document.getElementById('updateText').textContent = message;
+    const actions = document.getElementById('updateActions');
+    actions.style.display = 'flex';
+    actions.innerHTML = '<button class="btn-secondary" onclick="closeUpdate()">Close</button>';
+  };
+  fetch('/move/apply', {method: 'POST'})
+    .then(r => r.json())
+    .then(data => {
+      if (data.ok) document.getElementById('updateProgressText').textContent = 'MedSearch will close and open the new app.';
+      else failed(data.message || 'MedSearch could not move.');
+    })
+    .catch(e => failed('MedSearch did not answer: ' + e.message));
 }
 
 window.addEventListener('load', () => {

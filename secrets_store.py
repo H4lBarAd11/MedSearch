@@ -108,6 +108,10 @@ def _write(name: str, value: str) -> bool:
         return wincred.write(_target(name), name, value, "MedSearch API key")
     if _backend() == "secitem":
         return secitem.write(name, value) == secitem.OK
+    return _write_security(name, value)
+
+
+def _write_security(name: str, value: str) -> bool:
     try:
         r = subprocess.run([_SECURITY, "add-generic-password", "-s", SERVICE,
                             "-a", name, "-w", value, "-U",
@@ -139,6 +143,25 @@ def _remove_security(name: str) -> bool:
     except Exception:
         return False
     return r.returncode in (0, _NO_SUCH_ITEM)
+
+
+def copy_to_login_keychain(names) -> list[str]:
+    """For a build without the team's signature, which reads only the login keychain.
+    Copies and never removes: the iCloud Keychain items stay for a signed build."""
+    if sys.platform != "darwin" or not available() or _backend() != "secitem":
+        return []
+    copied = []
+    for name in names:
+        status, value = secitem.read(name)
+        value = value.strip()
+        if status != secitem.OK or not value:
+            continue
+        have, known = _read_security(name)
+        if known and have == value:
+            continue
+        if _write_security(name, value):
+            copied.append(name)
+    return copied
 
 
 def get(name: str) -> str:
