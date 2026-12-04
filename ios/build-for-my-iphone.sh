@@ -2,6 +2,9 @@
 # MedSearch for iOS — build this app, signed with YOUR Apple ID, and put it on
 # YOUR iPhone or iPad. Copyright 2026 Riccardo Nevoso. Apache License 2.0.
 #
+# On iOS and iPadOS 26 and later it is the app made for them (native/), which
+# also needs XcodeGen (brew install xcodegen); before 26, the web-page app.
+#
 # Needs a Mac with Xcode (free, from the App Store), your Apple ID added once
 # under Xcode › Settings › Accounts, and the iPhone plugged in (or on the same
 # Wi-Fi after the first time), unlocked, with Developer Mode on.
@@ -46,7 +49,7 @@ while [ $# -gt 0 ]; do
       rm -f "$AGENT"
       say "The automatic renewal is off. The app stays on the iPhone until its signing runs out."
       exit 0 ;;
-    -h|--help) sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,25p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) fail "Unknown option: $1 (see --help)" ;;
   esac
 done
@@ -74,8 +77,8 @@ if ! xcodebuild -showsdks 2>/dev/null | grep -q iphoneos; then
 fi
 say "$(xcodebuild -version | head -1)"
 
-# ── Python and Briefcase ──
-step "Checking Python and Briefcase"
+# ── Python ──
+step "Checking Python"
 PY=""
 for c in python3.14 python3.13 python3.12 python3; do
   p="$(command -v "$c" 2>/dev/null || true)"
@@ -84,13 +87,7 @@ for c in python3.14 python3.13 python3.12 python3; do
 done
 [ -n "$PY" ] || fail "Python 3.12 or newer is needed (3.14 is what this app is tested with).
   Install it from https://www.python.org/downloads/macos/ and run this again."
-if [ ! -x "$IOS/.venv/bin/briefcase" ] || ! "$IOS/.venv/bin/briefcase" --version 2>/dev/null | grep -q "$BRIEFCASE_VERSION"; then
-  say "Setting up Briefcase $BRIEFCASE_VERSION in ios/.venv (once)…"
-  "$PY" -m venv "$IOS/.venv"
-  "$IOS/.venv/bin/pip" install --quiet --upgrade pip
-  "$IOS/.venv/bin/pip" install --quiet "briefcase==$BRIEFCASE_VERSION"
-fi
-say "$("$IOS/.venv/bin/python" --version), Briefcase $BRIEFCASE_VERSION"
+say "$("$PY" --version)"
 
 # ── Your team ──
 step "Finding your signing team"
@@ -136,8 +133,9 @@ for d in data.get("result", {}).get("devices", []):
     hw = d.get("hardwareProperties", {})
     if hw.get("reality") != "physical" or hw.get("platform") != "iOS":
         continue
+    props = d.get("deviceProperties", {})
     state = d.get("connectionProperties", {}).get("tunnelState", "")
-    print("%s\t%s\t%s" % (hw.get("udid", ""), d.get("deviceProperties", {}).get("name", "?"), state))
+    print("%s\t%s\t%s\t%s" % (hw.get("udid", ""), props.get("name", "?"), state, props.get("osVersionNumber", "")))
 PY
 )"
 if [ -z "$DEVICE" ]; then
@@ -151,10 +149,46 @@ if [ -z "$DEVICE" ]; then
   fi
   DEVICE="$(printf '%s' "$DEVICES" | cut -f1)"
 fi
-say "$(printf '%s' "$DEVICES" | awk -F'\t' -v u="$DEVICE" '$1==u {print $2}') ($DEVICE)"
+OS="$(printf '%s' "$DEVICES" | awk -F'\t' -v u="$DEVICE" '$1==u {print $4}')"
+say "$(printf '%s' "$DEVICES" | awk -F'\t' -v u="$DEVICE" '$1==u {print $2}') ($DEVICE)${OS:+, iOS $OS}"
+NATIVE=0; [ "${OS%%.*}" -ge 26 ] 2>/dev/null && NATIVE=1
 
+if [ "$NATIVE" = 1 ]; then
+  # ── The app made for iOS 26 ──
+  step "Building and signing (a few minutes the first time)"
+  command -v xcodegen >/dev/null || fail "XcodeGen is needed for iOS 26: install Homebrew (https://brew.sh), then run
+  brew install xcodegen   and run this again."
+  SDK="$(xcodebuild -showsdks 2>/dev/null | grep -oE 'iphoneos[0-9]+' | sed 's/iphoneos//' | sort -n | tail -1)"
+  [ "${SDK:-0}" -ge 26 ] || fail "This iPhone runs iOS $OS: it needs Xcode 26 or later. Update Xcode from the App Store."
+  NB="$HOME/Library/Caches/medsearch-native-iphone"
+  : > "$LOG"
+  if ! MEDSEARCH_NATIVE_BUILD="$NB" PYTHON="$PY" "$IOS/../native/build.sh" --iphone-app "$TEAM" "$BUNDLE" "$DEVICE" >>"$LOG" 2>&1; then
+    cat "$NB/build.log" >>"$LOG" 2>/dev/null || true
+    grep -E "error:|Unable to find a destination|not available|No Account|No profiles" "$LOG" | sort -u | tail -8 >&2 || tail -20 "$LOG" >&2
+    if grep -q -E "(Preparing|Connecting to) .*Xcode will continue" "$LOG"; then
+      fail "Xcode is still getting the device ready for development: the first time only, and it
+  can take several minutes. Keep it unlocked (a cable is faster than Wi-Fi); Xcode › Window ›
+  Devices and Simulators shows how far it has got. Then run this again."
+    fi
+    fail "The build failed (full log: $LOG). Is the iPhone or iPad unlocked and nearby? If Xcode says
+  the Apple ID needs attention, open Xcode › Settings › Accounts and sign in again."
+  fi
+  APP="$NB/dd/Build/Products/Release-iphoneos/MedSearch.app"
+  [ -d "$APP" ] || fail "The build left no app at $APP (full log: $LOG)."
+  # Nothing is installed unless the code in the app is the code here.
+  for f in app.py runner.py VERSION static/js/app.js templates/index.html native/engine/native_engine.py; do
+    in_app="$f"; [ "$f" = native/engine/native_engine.py ] && in_app=native_engine.py
+    cmp -s "$IOS/../$f" "$APP/app/$in_app" || fail "The app's $f is not the one in the source: nothing installed (full log: $LOG)."
+  done
+else
 # ── The Xcode project ──
 step "Preparing the app"
+if [ ! -x "$IOS/.venv/bin/briefcase" ] || ! "$IOS/.venv/bin/briefcase" --version 2>/dev/null | grep -q "$BRIEFCASE_VERSION"; then
+  say "Setting up Briefcase $BRIEFCASE_VERSION in ios/.venv (once)…"
+  "$PY" -m venv "$IOS/.venv"
+  "$IOS/.venv/bin/pip" install --quiet --upgrade pip
+  "$IOS/.venv/bin/pip" install --quiet "briefcase==$BRIEFCASE_VERSION"
+fi
 cd "$IOS"
 if [ ! -d "$XCODEPROJ" ]; then
   say "Creating the Xcode project (once; it downloads Python for iOS)…"
@@ -195,6 +229,7 @@ for f in app.py runner.py VERSION medsearch/shell.py static/js/app.js; do
   src="$IOS/src/$f"; [ -f "$src" ] || src="$IOS/../$f"
   cmp -s "$src" "$APP/app/$f" || fail "The app's $f is not the one in the source: nothing installed (full log: $LOG)."
 done
+fi
 
 step "Installing on the iPhone"
 if ! out="$(xcrun devicectl device install app --device "$DEVICE" "$APP" 2>&1)"; then
