@@ -17,6 +17,9 @@ PY="${PYTHON:-$ROOT/.venv/bin/python3}"; [ -x "$PY" ] || PY=python3
 VERSION="$(tr -d '[:space:]' < "$ROOT/VERSION")"
 rm -rf "$B/Sources" "$B/Support/app" "$B/Support/Icons.xcassets"; mkdir -p "$B/Support/app" "$B/Support/mac" "$B/Support/ios"
 cp -R "$ROOT/native/Sources" "$ROOT/native/project.yml" "$B/"
+# In the project too, for a build without these settings, such as a renewal's.
+sed -i '' -e "s/CURRENT_PROJECT_VERSION: \"0.0\"/CURRENT_PROJECT_VERSION: \"$VERSION\"/" \
+  -e "s/MARKETING_VERSION: \"0.0\"/MARKETING_VERSION: \"$VERSION\"/" "$B/project.yml"
 cp "$ROOT/icon.icns" "$ROOT/menubar_icon.png" "$B/Support/"
 ICONS="$B/Support/Icons.xcassets"; mkdir -p "$ICONS/AppIcon.appiconset"
 echo '{"info":{"author":"xcode","version":1}}' > "$ICONS/Contents.json"
