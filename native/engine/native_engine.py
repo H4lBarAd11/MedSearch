@@ -26,6 +26,9 @@ def start(data_dir):
     import app as engine
     engine.runner.stop_leftover()
     engine.app.add_url_rule("/native/start", "native_start", _start_values)
+    engine.app.add_url_rule("/native/signin", "native_signin", _signin, methods=["GET", "POST"])
+    engine.app.add_url_rule("/native/quit", "native_quit", _quit, methods=["POST"])
+    engine.app.add_url_rule("/native/default_source", "native_default_source", _default_source, methods=["POST"])
     return serve()
 
 
@@ -63,4 +66,50 @@ def _start_values():
         "ai_on": has_key and bool(e.CONFIG.get("ai_enabled", True)),
         "has_ai_key": has_key,
         "ai_provider": e.ai_provider(),
+        "installed": e._install_kind() != "source",
+        "default_source": e.CONFIG.get("default_source", "pubmed"),
     })
+
+
+def _signin():
+    """GET ?url=&submit=: what to run on a page of a library whose sign-in is remembered.
+    POST: a sign-in sent from such a page, with the frame's address as WebKit gave it."""
+    import app as e
+    import signins
+    from flask import request
+    libraries = e.CONFIG.get("institution_proxies") or []
+    if request.method == "POST":
+        d = e._json_body()
+        got = signins.take(d.get("body"), d.get("main_frame") is True, str(d.get("protocol") or ""),
+                           str(d.get("host") or ""), libraries)
+        if got:
+            # The Keychain may stop to ask.
+            threading.Thread(target=signins.keep, args=got, daemon=True).start()
+        return e.jsonify({"ok": bool(got)})
+    url = request.args.get("url", "")
+    protocol, host = signins.sent_from(url)
+    hit = signins.match(host, libraries) if protocol == "https" else None
+    if hit is None:
+        return e.jsonify({"ok": False})
+    saved = signins.STORE.load(hit[0])
+    fill = signins.fill_script(saved[0], saved[1], hit[0], request.args.get("submit") == "1") if saved else None
+    return e.jsonify({"ok": True, "capture": signins.CAPTURE, "fill": fill})
+
+
+def _default_source():
+    """The menu bar's Default source."""
+    import re
+    import app as e
+    key = str(e._json_body().get("source") or "")
+    if not re.fullmatch(r"[a-z]{2,20}", key):
+        return e.jsonify({"ok": False}), 400
+    e.CONFIG["default_source"] = key
+    e.save_config(e.CONFIG)
+    return e.jsonify({"ok": True})
+
+
+def _quit():
+    """Python's own exit handlers never run in the app, so the model runner is stopped here."""
+    import app as e
+    e.runner.stop()
+    return e.jsonify({"ok": True})

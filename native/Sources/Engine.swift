@@ -104,6 +104,21 @@ actor Engine {
 
     func warmUp() throws { _ = try start() }
 
+    /// What Python's exit handlers would do: they never run in the app.
+    func quit() async {
+        guard address != nil else { return }
+        _ = try? await call("/native/quit", .object([:]))
+    }
+
+    #if os(macOS)
+    /// The engine's own folder: the user's, or a trial's.
+    nonisolated static var dataFolder: URL {
+        let trial = Bundle.main.object(forInfoDictionaryKey: "MedSearchDataHome") as? String ?? ""
+        let home = trial.isEmpty ? URL.homeDirectory : URL.applicationSupportDirectory.appending(path: trial)
+        return home.appending(path: ".medsearch")
+    }
+    #endif
+
     func call(_ path: String, _ body: JSONValue? = nil, method: String? = nil) async throws -> JSONValue {
         try await twice {
             let (data, _) = try await URLSession.shared.data(for: request(path, body, method: method))

@@ -462,6 +462,16 @@ def test_open_at_login_from_source_starts_the_installed_app_when_there_is_one(tm
 
 
 @_launch_agent
+def test_the_native_app_opens_at_login_through_macos(tmp_path, monkeypatch):
+    agent = tmp_path / "com.halbarad.medsearch.plist"
+    monkeypatch.setattr(A, "_LOGIN_AGENT", agent)
+    monkeypatch.setattr(A, "_app_bundle_id", lambda: "")
+    monkeypatch.setattr(A, "_install_kind", lambda: "mac_native")
+    A._set_open_at_login(True)
+    assert _login_args(agent)["ProgramArguments"] == OPEN_THE_APP
+
+
+@_launch_agent
 def test_a_login_item_left_by_a_source_run_is_pointed_at_the_installed_app(tmp_path, monkeypatch):
     agent = tmp_path / "com.halbarad.medsearch.plist"
     monkeypatch.setattr(A, "_LOGIN_AGENT", agent)

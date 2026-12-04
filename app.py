@@ -6304,7 +6304,7 @@ def _installed_mac_app():
                                         Path.home() / "Applications" / "MedSearch.app"))
 
 def _login_command():
-    if _app_bundle_id() or _installed_mac_app():
+    if _install_kind() == "mac_native" or _app_bundle_id() or _installed_mac_app():
         return ["/usr/bin/open", "-b", APP_ID, "--args", "--background"]
     return _self_command("--background")
 

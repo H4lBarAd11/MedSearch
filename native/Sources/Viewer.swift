@@ -122,6 +122,22 @@ private struct PDFPane: ViewRepresentable {
 }
 
 // ── Web pages: articles, libraries, guidelines ──
+#if os(macOS)
+/// A sign-in sent from a library's page, with the frame's address as WebKit gives it, not as the page says.
+@MainActor
+private final class SignIns: NSObject, WKScriptMessageHandler {
+    func userContentController(_ c: WKUserContentController, didReceive m: WKScriptMessage) {
+        guard let body = m.body as? [String: Any], let sent = body["medsearchSignIn"] as? [String: Any],
+              let user = sent["u"] as? String, let password = sent["p"] as? String else { return }
+        let origin = m.frameInfo.securityOrigin
+        let form: JSONValue = .object([
+            "body": .object(["medsearchSignIn": .object(["u": .text(user), "p": .text(password)])]),
+            "main_frame": .flag(m.frameInfo.isMainFrame), "protocol": .text(origin.protocol), "host": .text(origin.host)])
+        Task { _ = try? await Engine.shared.call("/native/signin", form) }
+    }
+}
+#endif
+
 @MainActor @Observable
 final class Browser: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
     let web: WKWebView
@@ -142,11 +158,17 @@ final class Browser: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDel
     @ObservationIgnored private var reading: Task<Void, Never>?
     @ObservationIgnored private var watches: [NSKeyValueObservation] = []
     @ObservationIgnored private var files: [ObjectIdentifier: URL] = [:]
+    /// A remembered sign-in is sent only once, so a wrong password cannot loop.
+    @ObservationIgnored private var submitted = false
 
     convenience override init() { self.init(nil) }
 
     init(_ given: WKWebViewConfiguration?) {
         let config = given ?? WKWebViewConfiguration()
+        #if os(macOS)
+        // A window the page opens shares its opener's controller, and so this handler.
+        if given == nil { config.userContentController.add(SignIns(), name: "browserDelegate") }
+        #endif
         web = WKWebView(frame: .zero, configuration: config)
         super.init()
         web.navigationDelegate = self
@@ -190,9 +212,25 @@ final class Browser: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDel
         if e.code == NSURLErrorCancelled || e.domain == "WebKitErrorDomain" { return }
         problem = e.localizedDescription
     }
+    #if os(macOS)
+    /// A library whose sign-in is remembered: what is sent is kept, and what is kept is filled in.
+    private func signIn(_ w: WKWebView, _ url: URL) {
+        guard url.scheme == "https" else { return }
+        let ask = "/native/signin?url=\(url.absoluteString.queryEscaped)&submit=\(submitted ? 0 : 1)"
+        Task {
+            guard let r = try? await Engine.shared.call(ask), r["ok"].bool else { return }
+            if let capture = r["capture"].string { _ = try? await w.evaluateJavaScript(capture) }
+            if let fill = r["fill"].string, (try? await w.evaluateJavaScript(fill)) as? Bool == true { submitted = true }
+        }
+    }
+    #endif
+
     func webView(_ w: WKWebView, didFinish n: WKNavigation?) {
         reading?.cancel()
         guard let url = w.url, ["http", "https"].contains(url.scheme) else { return }
+        #if os(macOS)
+        signIn(w, url)
+        #endif
         let pdf = showing == "application/pdf"
         reading = Task {
             // Many publishers write the article into the page after it has loaded.

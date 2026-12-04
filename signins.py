@@ -136,16 +136,34 @@ def fill_script(user: str, password: str, domain: str, submit: bool) -> str:
 # ── Keychain ──
 class KeychainStore:
     """One generic password per domain; only the same program reads it back without asking."""
+    _plain = None
 
     def available(self) -> bool:
         # Keeps the tests out of the real Keychain.
         if os.environ.get("MEDSEARCH_KEYCHAIN") == "0" or sys.platform != "darwin":
             return False
+        if not self._pyobjc():
+            return self._without_pyobjc() is not None
+        return True
+
+    @staticmethod
+    def _pyobjc() -> bool:
         try:
             import Security  # noqa: F401
+            return True
         except Exception:
             return False
-        return True
+
+    @staticmethod
+    def _without_pyobjc():
+        """The native app has no PyObjC: the same items, through rubicon-objc."""
+        if KeychainStore._plain is None:
+            try:
+                KeychainStore._plain = _PlainKeychain()
+            except Exception as e:
+                print(f"  (the Keychain bridge did not load: {e})")
+                KeychainStore._plain = False
+        return KeychainStore._plain or None
 
     @staticmethod
     def _service(domain):
@@ -154,6 +172,8 @@ class KeychainStore:
     def load(self, domain):
         if not self.available():
             return None
+        if not self._pyobjc():
+            return self._without_pyobjc().load(self._service(domain))
         import Security as S
         status, item = S.SecItemCopyMatching({
             S.kSecClass: S.kSecClassGenericPassword,
@@ -174,6 +194,8 @@ class KeychainStore:
     def save(self, domain, user, password, label) -> bool:
         if not self.available():
             return False
+        if not self._pyobjc():
+            return self._without_pyobjc().save(self._service(domain), user, password, label)
         import Security as S
         # Updated in place: delete then add would lose the sign-in if the add failed.
         query = {S.kSecClass: S.kSecClassGenericPassword,
@@ -189,10 +211,66 @@ class KeychainStore:
     def forget(self, domain) -> bool:
         if not self.available():
             return False
+        if not self._pyobjc():
+            return self._without_pyobjc().forget(self._service(domain))
         import Security as S
         status = S.SecItemDelete({S.kSecClass: S.kSecClassGenericPassword,
                                   S.kSecAttrService: self._service(domain)})
         return status in (0, S.errSecItemNotFound)
+
+
+class _PlainKeychain:
+    """Generic passwords in the login keychain, by service name."""
+    def __init__(self):
+        import secitem
+        self.r = secitem._Rubicon()
+
+    def _query(self, service, **more):
+        r = self.r
+        q = r.NSMutableDictionary.alloc().init()
+        q.setObject_forKey_(r._k("kSecClassGenericPassword"), r._k("kSecClass"))
+        q.setObject_forKey_(service, r._k("kSecAttrService"))
+        for key, value in more.items():
+            q.setObject_forKey_(value, r._k(key))
+        return q
+
+    def load(self, service):
+        from ctypes import byref, string_at
+        r = self.r
+        q = self._query(service, kSecReturnAttributes=r._true(), kSecReturnData=r._true(),
+                        kSecMatchLimit=r._k("kSecMatchLimitOne"))
+        out = r.objc_id()
+        if r.sec.SecItemCopyMatching(q.ptr, byref(out)) != 0 or not out.value:
+            return None
+        # Copy rule: the dictionary is ours to release.
+        try:
+            item = r.ObjCInstance(out)
+            user = item.objectForKey_(r._k("kSecAttrAccount"))
+            data = item.objectForKey_(r._k("kSecValueData"))
+            if user is None or data is None:
+                return None
+            password = string_at(data.bytes, data.length).decode("utf-8", "replace")
+            return (str(user), password) if str(user) and password else None
+        finally:
+            r.cf.CFRelease(out)
+
+    def save(self, service, user, password, label) -> bool:
+        from ctypes import byref
+        r = self.r
+        attrs = r.NSMutableDictionary.alloc().init()
+        attrs.setObject_forKey_(user, r._k("kSecAttrAccount"))
+        attrs.setObject_forKey_(f"MedSearch — {label} sign-in", r._k("kSecAttrLabel"))
+        attrs.setObject_forKey_(r._data(password), r._k("kSecValueData"))
+        # Updated in place: delete then add would lose the sign-in if the add failed.
+        status = r.sec.SecItemUpdate(self._query(service).ptr, attrs.ptr)
+        if status == -25300:                     # errSecItemNotFound
+            add = self._query(service)
+            add.addEntriesFromDictionary_(attrs)
+            status = r.sec.SecItemAdd(add.ptr, byref(r.objc_id()))
+        return status == 0
+
+    def forget(self, service) -> bool:
+        return self.r.sec.SecItemDelete(self._query(service).ptr) in (0, -25300)
 
 
 class CredentialStore:

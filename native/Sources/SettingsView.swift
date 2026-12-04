@@ -28,6 +28,9 @@ struct SettingsView: View {
     @State private var saving = false
     @State private var pick = false
     @State private var folder = Files.picked?.lastPathComponent
+    @State private var openAtLogin = false
+    @State private var canOpenAtLogin = false
+    @State private var checking = false
 
     var body: some View {
         NavigationStack {
@@ -49,7 +52,34 @@ struct SettingsView: View {
                     hint(folder.map { "Saving to **\($0)**, picked in Files." } ?? "No folder chosen yet: pick one in Files, such as Downloads.")
                 }
                 #endif
-                Section { Text("This is MedSearch \(model.version).").foregroundStyle(Color.soft) }
+                #if os(macOS)
+                if model.installed && canOpenAtLogin {
+                    Section {
+                        Toggle("Open at login", isOn: $openAtLogin)
+                    } footer: { hint("MedSearch starts in the menu bar with its window closed, ready for a quick search.") }
+                }
+                #endif
+                Section {
+                    Text("This is MedSearch \(model.version).").foregroundStyle(Color.soft)
+                    #if os(macOS)
+                    if model.installed {
+                        Button(checking ? "Checking…" : "Check for updates") {
+                            Task { checking = true; await model.checkForUpdate(manual: true); checking = false }
+                        }
+                        .disabled(checking)
+                    }
+                    #endif
+                }
+                #if os(macOS)
+                if model.installed {
+                    Section {
+                        Button("Uninstall MedSearch…", role: .destructive) { model.uninstall() }
+                    } footer: {
+                        hint("Moves the app, its settings, history, saved searches and the web data of its windows to the Trash, and quits. "
+                             + "API keys and library sign-ins stay in the Keychain, for a later install.")
+                    }
+                }
+                #endif
             }
             .formStyle(.grouped).macButtons()
             .navigationTitle("Settings")
@@ -356,6 +386,8 @@ struct SettingsView: View {
             builtinModel = s["local_builtin_model"].string ?? ""
             await loadBuiltin()
             email = s["unpaywall_email"].string ?? ""
+            openAtLogin = s["open_at_login"].bool
+            canOpenAtLogin = s["can_open_at_login"].bool
             loaded = s
             if provider == "local" { await findModels() }
         } catch { model.fail(error.localizedDescription, "Couldn’t read the settings") }
@@ -386,6 +418,7 @@ struct SettingsView: View {
         body["active_proxy"] = .number(Double(picked))
         body["library_resources"] = .object(["on": .list(on.map(JSONValue.text)),
                                              "own": .list(own.map { .object(["name": .text($0.name), "url": .text($0.url)]) })])
+        if model.installed && canOpenAtLogin { body["open_at_login"] = .flag(openAtLogin) }
         do {
             let r = try await Engine.shared.call("/settings", .object(body))
             guard r["ok"].bool else { throw Engine.Failure(text: r["message"].string ?? "Settings could not be saved.") }
@@ -396,6 +429,7 @@ struct SettingsView: View {
             model.hasAIKey = s["has_ai_key"].bool
             model.aiOn = s["has_ai_key"].bool && s["ai_enabled"] != .flag(false)
             model.aiProvider = s["ai_provider"].string ?? model.aiProvider
+            if let warning = r["warning"].string { model.close(then: Notice(title: "Settings saved", text: warning)); return }
             model.panel = nil
             model.say("Settings saved.")
         } catch { model.fail(error.localizedDescription, "Couldn’t save settings") }

@@ -11,6 +11,8 @@ struct Notice {
     var asks = false, destructive = false
     var field: String?
     var action: ((String) -> Void)?
+    var cancel = "Cancel"
+    var onCancel: (() -> Void)?
 }
 
 /// What the dock and the sources button open.
@@ -94,6 +96,11 @@ final class SearchModel {
     var aiOn = false
     var hasAIKey = false
     var aiProvider = "anthropic"
+    /// The installed Mac app, which updates and uninstalls itself; never a trial.
+    var installed = false
+    var defaultSource = "pubmed"
+    /// Bumped to put the cursor in the search box.
+    var focusSearch = 0
 
     // The assistant and the synthesis
     var messages: [Message] = []
@@ -108,6 +115,7 @@ final class SearchModel {
     @ObservationIgnored var synthesisTask: Task<Void, Never>?
     @ObservationIgnored private var toastTask: Task<Void, Never>?
     @ObservationIgnored var openWindow: ((PageTarget) -> Void)?
+    @ObservationIgnored var lastUpdateCheck = Date.distantPast
 
     /// Something else is in front of the search window.
     func covered(narrow: Bool) -> Bool {
@@ -157,6 +165,8 @@ final class SearchModel {
             aiOn = v["ai_on"].bool
             hasAIKey = v["has_ai_key"].bool
             aiProvider = v["ai_provider"].string ?? "anthropic"
+            installed = v["installed"].bool
+            defaultSource = v["default_source"].string ?? "pubmed"
             applyAppearance()
             if v["show_onboarding"].bool { panel = .help }
         } catch { fail(error.localizedDescription, "The search engine didn't start") }

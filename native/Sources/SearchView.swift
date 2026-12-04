@@ -108,6 +108,10 @@ struct SearchView: View {
             .onChange(of: phase) { if phase == .active { Task { try? await Engine.shared.warmUp() } } }
             #if os(macOS)
             .frame(minWidth: 820, minHeight: 560)
+            .background(WindowReader { Shell.current?.adopt($0) })
+            .onExitCommand {
+                if model.panel == .assistant { model.panel = nil } else if model.synthesisOpen { model.closeSynthesis() }
+            }
             #endif
     }
 
@@ -183,11 +187,14 @@ struct FloatingTitle: View {
 private struct SearchBar: View {
     @Bindable var model: SearchModel
     let narrow: Bool
+    @FocusState private var typing: Bool
     var body: some View {
         HStack(spacing: 10) {
             Image(systemName: "magnifyingglass").foregroundStyle(Color.soft)
             TextField("e.g. cognitive mapping awake surgery…", text: $model.query)
                 .textFieldStyle(.plain).font(.body).submitLabel(.search).onSubmit { model.search() }
+                .focused($typing)
+                .onChange(of: model.focusSearch) { typing = true }
             if !narrow { SourcesButton(model: model).buttonStyle(.shadedPill) }
             if model.searching { Button("Stop") { model.stop() }.buttonStyle(.shadedPill) }
             else { Button("Search") { model.search() }.buttonStyle(.shadedPillProminent) }

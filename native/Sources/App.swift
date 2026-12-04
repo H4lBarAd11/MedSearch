@@ -3,13 +3,28 @@ import SwiftUI
 
 @main
 struct MedSearchApp: App {
+    #if os(macOS)
+    @NSApplicationDelegateAdaptor(Shell.self) private var shell
+    private var model: SearchModel { shell.model }
+    #else
     @State private var model = SearchModel()
+    #endif
+
     var body: some Scene {
         WindowGroup("MedSearch") {
             SearchView(model: model)
                 .tint(.sage)
                 .task {
                     await model.start()
+                    #if os(macOS)
+                    // As the web-page app is started: --query, and --source for its database.
+                    let args = CommandLine.arguments
+                    if let i = args.firstIndex(of: "--query"), args.indices.contains(i + 1), !args[i + 1].trimmed.isEmpty {
+                        let s = args.firstIndex(of: "--source").flatMap { args.indices.contains($0 + 1) ? args[$0 + 1] : nil }
+                        shell.run(args[i + 1].trimmed, source: s.flatMap { $0.trimmed.isEmpty ? nil : $0.trimmed })
+                        return
+                    }
+                    #endif
                     if let words = ProcessInfo.processInfo.environment["MEDSEARCH_QUERY"] {
                         model.query = words
                         model.search()
@@ -22,6 +37,9 @@ struct MedSearchApp: App {
         .commands {
             // One window: a second would open every sheet and alert twice.
             CommandGroup(replacing: .newItem) {}
+            CommandGroup(after: .textEditing) {
+                Button("Go to Search Box") { shell.show(); model.focusSearch += 1 }.keyboardShortcut("k")
+            }
             CommandGroup(replacing: .appSettings) {
                 Button("Settings…") { model.panel = .settings }.keyboardShortcut(",")
             }

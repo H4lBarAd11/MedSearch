@@ -17,7 +17,7 @@ struct NoticeAlert: ViewModifier {
                     // After the alert has gone: iOS opens nothing over one that is closing.
                     Task { try? await Task.sleep(for: .milliseconds(300)); n.action?(said) }
                 }
-                if n.asks { Button("Cancel", role: .cancel) {} }
+                if n.asks { Button(n.cancel, role: .cancel) { n.onCancel?() } }
             } message: { n in if !n.text.isEmpty { Text(n.text) } }
             .onChange(of: model.notice?.field, initial: true) { field = model.notice?.field ?? "" }
     }

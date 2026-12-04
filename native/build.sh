@@ -14,7 +14,7 @@ PY="$ROOT/.venv/bin/python3"; [ -x "$PY" ] || PY=python3
 VERSION="$(tr -d '[:space:]' < "$ROOT/VERSION")"
 rm -rf "$B/Sources" "$B/Support/app" "$B/Support/Icons.xcassets"; mkdir -p "$B/Support/app" "$B/Support/mac" "$B/Support/ios"
 cp -R "$ROOT/native/Sources" "$ROOT/native/project.yml" "$B/"
-cp "$ROOT/icon.icns" "$B/Support/"
+cp "$ROOT/icon.icns" "$ROOT/menubar_icon.png" "$B/Support/"
 ICONS="$B/Support/Icons.xcassets"; mkdir -p "$ICONS/AppIcon.appiconset"
 echo '{"info":{"author":"xcode","version":1}}' > "$ICONS/Contents.json"
 cp "$ROOT/ios/icons/medsearch-1024.png" "$ICONS/AppIcon.appiconset/"

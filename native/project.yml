@@ -21,7 +21,7 @@ targets:
     dependencies: [{framework: Support/mac/Python.xcframework, embed: true}]
     info: {path: build-info/mac.plist, properties: {CFBundleDisplayName: "$(PRODUCT_NAME)", CFBundleShortVersionString: "$(MARKETING_VERSION)", CFBundleVersion: "$(CURRENT_PROJECT_VERSION)", CFBundleIconFile: icon, MedSearchDataHome: "$(MEDSEARCH_DATA_HOME)", NSAppTransportSecurity: {NSAllowsLocalNetworking: true, NSAllowsArbitraryLoadsInWebContent: true}, NSLocalNetworkUsageDescription: "MedSearch connects to the AI model on your own computer, if you choose one in Settings."}}
     postBuildScripts:
-      - {name: Engine, basedOnDependencyAnalysis: false, script: 'rsync -a --delete "$PROJECT_DIR/Support/app/" "$CODESIGNING_FOLDER_PATH/Contents/Resources/app/" && rsync -a "$PROJECT_DIR/Support/llama/" "$CODESIGNING_FOLDER_PATH/Contents/Resources/app/llama/" && rsync -a --delete "$PROJECT_DIR/Support/mac/packages/" "$CODESIGNING_FOLDER_PATH/Contents/Resources/app_packages/" && cp "$PROJECT_DIR/Support/icon.icns" "$CODESIGNING_FOLDER_PATH/Contents/Resources/"'}
+      - {name: Engine, basedOnDependencyAnalysis: false, script: 'rsync -a --delete "$PROJECT_DIR/Support/app/" "$CODESIGNING_FOLDER_PATH/Contents/Resources/app/" && rsync -a "$PROJECT_DIR/Support/llama/" "$CODESIGNING_FOLDER_PATH/Contents/Resources/app/llama/" && rsync -a --delete "$PROJECT_DIR/Support/mac/packages/" "$CODESIGNING_FOLDER_PATH/Contents/Resources/app_packages/" && cp "$PROJECT_DIR/Support/icon.icns" "$PROJECT_DIR/Support/menubar_icon.png" "$CODESIGNING_FOLDER_PATH/Contents/Resources/"'}
   MedSearch-iOS:
     type: application
     platform: iOS
