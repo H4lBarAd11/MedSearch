@@ -2,10 +2,10 @@
 import SwiftUI
 
 @main
-struct MedSearchTrial: App {
+struct MedSearchApp: App {
     @State private var model = SearchModel()
     var body: some Scene {
-        WindowGroup("MedSearch Trial") {
+        WindowGroup("MedSearch") {
             SearchView(model: model)
                 .tint(.sage)
                 .task {

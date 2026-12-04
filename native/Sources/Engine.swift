@@ -67,8 +67,10 @@ actor Engine {
             let lib = home.appending(path: "lib/python3.14")
             let paths = [lib, lib.appending(path: "lib-dynload"),
                          resources.appending(path: "app"), resources.appending(path: "app_packages")]
-            let data = URL.applicationSupportDirectory.appending(path: "MedSearchNativeTrial")
-            answer = MSStartEngine(home.path, paths.map(\.path), data.path, &problem)
+            // A trial build keeps its own data and no keys; the app itself uses the user's own.
+            let trial = Bundle.main.object(forInfoDictionaryKey: "MedSearchDataHome") as? String ?? ""
+            let data = trial.isEmpty ? "" : URL.applicationSupportDirectory.appending(path: trial).path
+            answer = MSStartEngine(home.path, paths.map(\.path), data, &problem)
             started = answer != nil
             if answer == nil { startFailure = (problem as String?) ?? "The search engine didn't start." }
         }

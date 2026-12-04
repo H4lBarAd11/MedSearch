@@ -5049,7 +5049,7 @@ def update_check():
     newer = _version_tuple(remote) > _version_tuple(local)
     kind = _install_kind()
     update_available = newer
-    if kind in ("mac_app", "windows_app"):
+    if kind != "source":
         update_available = newer and _release_published(remote) is True
     changes = []
     if update_available:
@@ -5091,6 +5091,8 @@ class UpdateRefused(Exception):
     """Why an update cannot go ahead, in words for the user."""
 
 def _install_kind():
+    if sys.platform == "darwin" and os.environ.get("MEDSEARCH_BUNDLE"):
+        return "mac_native"
     if getattr(sys, "frozen", False):
         return {"darwin": "mac_app", "win32": "windows_app"}.get(sys.platform, "source")
     return "source"
@@ -5138,15 +5140,18 @@ def _windows_setup_arch():
 # Releases without an ARM installer: an ARM PC takes their x64 one.
 _NO_ARM64 = set()
 
-def _asset_name(version, system=None, machine=None):
+def _asset_name(version, system=None, machine=None, native=None):
+    """native: the native app for macOS 26, published beside the web-page one."""
     if (system or sys.platform) == "win32":
         if (machine or _windows_setup_arch()) == "arm64" and version not in _NO_ARM64:
             return f"MedSearch-{version}-Setup-arm64.exe"
         return f"MedSearch-{version}-Setup.exe"
-    return f"MedSearch-{version}-mac.dmg"
+    if native is None:
+        native = _install_kind() == "mac_native"
+    return f"MedSearch-{version}-mac26.dmg" if native else f"MedSearch-{version}-mac.dmg"
 
-def _release_url(version, system=None, machine=None):
-    return f"{GITHUB_RELEASES}/v{version}/{_asset_name(version, system, machine)}"
+def _release_url(version, system=None, machine=None, native=None):
+    return f"{GITHUB_RELEASES}/v{version}/{_asset_name(version, system, machine, native)}"
 
 def _head_ok(url):
     req = urllib.request.Request(url, method="HEAD", headers={"User-Agent": "MedSearch"})
@@ -5184,6 +5189,9 @@ def _download(url, dest):
         raise UpdateRefused("The update GitHub sent was empty.")
 
 def _this_bundle():
+    """The native app's Python is embedded, so it names its bundle itself."""
+    if os.environ.get("MEDSEARCH_BUNDLE"):
+        return Path(os.environ["MEDSEARCH_BUNDLE"])
     return Path(sys.executable).resolve().parents[2]
 
 def _stage_mac_app(dmg, folder, version):
@@ -5308,7 +5316,7 @@ def _windows_uninstall_script(pid, paths, uninstaller):
 
 def _uninstall_plan(kind):
     targets = _uninstall_targets()
-    if kind == "mac_app":
+    if kind in ("mac_app", "mac_native"):
         bundle = _this_bundle()
         if str(bundle).startswith("/Volumes/"):
             raise UpdateRefused("MedSearch is running from its disk image, so there is nothing "
@@ -5374,7 +5382,7 @@ def _update_installed(kind):
         if _version_tuple(version) <= _version_tuple(local):
             return jsonify({"ok": True, "new_version": local, "unchanged": True,
                             "message": f"Already up to date (version {local})."})
-        if kind == "mac_app":
+        if kind in ("mac_app", "mac_native"):
             bundle = _this_bundle()
             where = str(bundle)
             if "/AppTranslocation/" in where or where.startswith("/Volumes/"):

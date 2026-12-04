@@ -2,7 +2,9 @@
 """Serves the MedSearch engine to the native app, on this device only."""
 import os
 import socket
+import sys
 import threading
+from pathlib import Path
 
 # No reverse lookup: on iOS it raises the local-network prompt and delays the start.
 socket.getfqdn = lambda name="": name or "localhost"
@@ -11,11 +13,14 @@ _server = None
 
 
 def start(data_dir):
-    """Start the engine; returns "port token"."""
-    # The trial keeps its own settings and reads no saved keys.
-    os.makedirs(data_dir, exist_ok=True)
-    os.environ["HOME"] = data_dir
-    os.environ["MEDSEARCH_KEYCHAIN"] = "0"
+    """Start the engine; returns "port token". A trial's `data_dir` keeps its settings apart and its keys out."""
+    if data_dir:
+        os.makedirs(data_dir, exist_ok=True)
+        os.environ["HOME"] = data_dir
+        os.environ["MEDSEARCH_KEYCHAIN"] = "0"
+    elif sys.platform == "darwin":
+        # Updates and uninstall act on this bundle; a trial never reaches them.
+        os.environ["MEDSEARCH_BUNDLE"] = str(Path(__file__).resolve().parents[3])
     import certifi
     os.environ.setdefault("SSL_CERT_FILE", certifi.where())
     import app as engine

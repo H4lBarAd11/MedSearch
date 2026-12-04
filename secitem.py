@@ -28,9 +28,38 @@ def entitled() -> bool:
         return False
     try:
         import Security as S
+    except ImportError:
+        return _entitled_plain()
+    try:
         task = S.SecTaskCreateFromSelf(None)
         groups, _err = S.SecTaskCopyValueForEntitlement(task, "keychain-access-groups", None)
         return bool(groups)
+    except Exception:
+        return False
+
+
+def _entitled_plain() -> bool:
+    """The same question without PyObjC, as the native app asks it."""
+    try:
+        from ctypes import c_char_p, c_uint32, c_void_p, cdll
+        sec = cdll.LoadLibrary("/System/Library/Frameworks/Security.framework/Security")
+        cf = cdll.LoadLibrary("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation")
+        cf.CFStringCreateWithCString.restype = c_void_p
+        cf.CFStringCreateWithCString.argtypes = [c_void_p, c_char_p, c_uint32]
+        cf.CFRelease.argtypes = [c_void_p]
+        sec.SecTaskCreateFromSelf.restype = c_void_p
+        sec.SecTaskCreateFromSelf.argtypes = [c_void_p]
+        sec.SecTaskCopyValueForEntitlement.restype = c_void_p
+        sec.SecTaskCopyValueForEntitlement.argtypes = [c_void_p, c_void_p, c_void_p]
+        task = sec.SecTaskCreateFromSelf(None)
+        if not task:
+            return False
+        key = cf.CFStringCreateWithCString(None, b"keychain-access-groups", 0x08000100)   # UTF-8
+        value = sec.SecTaskCopyValueForEntitlement(task, key, None)
+        for ref in (value, key, task):
+            if ref:
+                cf.CFRelease(ref)
+        return bool(value)
     except Exception:
         return False
 
@@ -72,7 +101,10 @@ def _bridge():
             if sys.platform == "ios":
                 _impl = _Rubicon()
             elif sys.platform == "darwin":
-                _impl = _PyObjC()
+                try:
+                    _impl = _PyObjC()
+                except ImportError:
+                    _impl = _Rubicon()          # the native app has no PyObjC
             else:
                 _impl = False
         except Exception as e:
@@ -81,7 +113,7 @@ def _bridge():
     return _impl or None
 
 
-# ── iOS: rubicon-objc ──
+# ── iOS, and the native Mac app: rubicon-objc ──
 class _Rubicon:
     def __init__(self):
         from ctypes import POINTER, c_int32

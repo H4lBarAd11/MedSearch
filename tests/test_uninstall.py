@@ -56,6 +56,19 @@ def test_the_mac_app_trashes_itself_its_data_and_web_data_and_nothing_else(clien
     assert not any("Downloads" in w or "org.python.python" in w for w in words)
 
 
+@pytest.mark.skipif(sys.platform != "darwin", reason="the Mac's Trash")
+def test_the_native_app_trashes_its_own_bundle(client, auth, mac_app, monkeypatch, tmp_path):
+    native = tmp_path / "Native" / "MedSearch.app"
+    native.mkdir(parents=True)
+    monkeypatch.setattr(A.sys, "frozen", False, raising=False)
+    monkeypatch.setenv("MEDSEARCH_BUNDLE", str(native))
+    r = client.post("/uninstall", headers=auth, base_url=BASE)
+    assert r.status_code == 200
+    [(kind, script)] = mac_app.started
+    words = shlex.split(script.split("; sleep 1; ")[1])
+    assert kind == "mac" and words[5] == str(native) and str(mac_app.bundle) not in words
+
+
 def test_no_web_page_can_uninstall_it(client, mac_app):
     # A page elsewhere has no token.
     assert client.post("/uninstall", base_url=BASE).status_code == 403

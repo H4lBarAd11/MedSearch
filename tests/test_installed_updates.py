@@ -277,6 +277,20 @@ def test_a_leftover_from_an_earlier_try_is_replaced(disk_images, applications):
 
 
 # ── the installed app's Update now
+def test_the_native_app_names_its_bundle_and_a_trial_does_not(monkeypatch, tmp_path):
+    monkeypatch.setattr(A.sys, "platform", "darwin")
+    monkeypatch.delenv("MEDSEARCH_BUNDLE", raising=False)
+    assert A._install_kind() == "source"
+    monkeypatch.setenv("MEDSEARCH_BUNDLE", str(tmp_path / "MedSearch.app"))
+    assert A._install_kind() == "mac_native"
+    assert A._this_bundle() == tmp_path / "MedSearch.app"
+
+
+def test_the_native_app_takes_its_own_installer():
+    assert A._asset_name("3.0", "darwin", native=True) == "MedSearch-3.0-mac26.dmg"
+    assert A._asset_name("3.0", "darwin", native=False) == "MedSearch-3.0-mac.dmg"
+
+
 @pytest.fixture
 def no_leaving(monkeypatch):
     plans = []
@@ -303,6 +317,20 @@ def test_update_now_stages_the_mac_app_and_restarts(client, auth, monkeypatch, t
     monkeypatch.setattr(A, "_stage_mac_app", lambda dmg, folder, v: folder / ".MedSearch-update.app")
     r = client.post("/update/apply", headers=auth, base_url=BASE).json
     assert r == {"ok": True, "restarting": True, "new_version": "9.9"}
+    assert no_leaving == [("mac", bundle.parent / ".MedSearch-update.app", bundle)]
+
+
+def test_the_native_app_updates_from_its_own_installer(client, auth, monkeypatch, tmp_path, no_leaving):
+    bundle = tmp_path / "Applications" / "MedSearch.app"
+    bundle.mkdir(parents=True)
+    _installed_mac(monkeypatch, bundle)
+    monkeypatch.setattr(A, "_install_kind", lambda: "mac_native")
+    fetched = []
+    monkeypatch.setattr(A, "_download", lambda url, dest: fetched.append(url) or Path(dest).write_bytes(b"dmg"))
+    _published(monkeypatch, "9.9")
+    monkeypatch.setattr(A, "_stage_mac_app", lambda dmg, folder, v: folder / ".MedSearch-update.app")
+    r = client.post("/update/apply", headers=auth, base_url=BASE).json
+    assert r["restarting"] is True and fetched[0].endswith("/v9.9/MedSearch-9.9-mac26.dmg")
     assert no_leaving == [("mac", bundle.parent / ".MedSearch-update.app", bundle)]
 
 
