@@ -1,4 +1,4 @@
-"""Writes brain B and the head with a brain as custom SF symbols, from the web app's icons.
+"""Writes the brain and the head with a brain as custom SF symbols, from the web app's icons.
 
 Needs skia-python. Run: python native/icons/symbols.py <Symbols.xcassets folder>
 """

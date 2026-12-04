@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { load } from "./load.mjs";
 
 const fns = load(["renderAiProvider", "setAiProvider", "setLocalRuns", "_loadLocal", "closeSettings", "_aiNeeds",
-                  "loadLocalModels", "loadBuiltin", "renderBuiltin", "escHtml", "_gb"]);
+                  "loadLocalModels", "loadBuiltin", "renderBuiltin", "escHtml", "escAttr", "_gb"]);
 
 function fakePage() {
   const els = {};
@@ -13,7 +13,8 @@ function fakePage() {
     {dataset: {provider: "openrouter"}, classList: {toggle() {}}, setAttribute() {}},
   ];
   const doc = {
-    getElementById: (id) => (els[id] ||= {id, hidden: false, textContent: ""}),
+    getElementById: (id) => (els[id] ||= {id, hidden: false, textContent: "", children: [],
+                                          classList: {contains: () => false, toggle() {}}}),
     querySelector: () => ({textContent: ""}),
     querySelectorAll: () => buttons,
   };
@@ -136,7 +137,7 @@ const MODELS = {available: true, recommended: "b", models: [
 
 test("the models show their size, progress and problems, and a downloaded one is picked", async () => {
   const {els} = setup("local", true);
-  els.settingsOverlay = {hidden: true};
+  els.settingsOverlay = {classList: {contains: () => false}};
   globalThis.fetch = async () => ({json: async () => MODELS});
   await fns.loadBuiltin();
   const html = els.builtinList.innerHTML;
@@ -148,8 +149,20 @@ test("the models show their size, progress and problems, and a downloaded one is
   assert.equal(globalThis.builtinModel, "a");
 });
 
+test("progress is asked for only while Settings is open", async () => {
+  const {els} = setup("local", true);
+  globalThis.fetch = async () => ({json: async () => MODELS});
+  els.settingsOverlay = {classList: {contains: () => false}};
+  await fns.loadBuiltin();
+  assert.equal(globalThis._builtinTimer, null);
+  els.settingsOverlay = {classList: {contains: (c) => c === "open"}};
+  await fns.loadBuiltin();
+  assert.notEqual(globalThis._builtinTimer, null);
+  clearTimeout(globalThis._builtinTimer);
+});
+
 test("a download that is refused says why", async () => {
-  setup("local", true).els.settingsOverlay = {hidden: true};
+  setup("local", true).els.settingsOverlay = {classList: {contains: () => false}};
   globalThis.fetch = async () => ({json: async () => ({ok: false, message: "No room", ...MODELS})});
   await fns.loadBuiltin("download", "c");
   assert.equal(globalThis.failed, "No room");

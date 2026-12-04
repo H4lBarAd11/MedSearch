@@ -61,7 +61,6 @@ _downloads = {}             # id -> {"done", "total", "state", "error", "stop"}
 def setup(data_dir):
     global _dir
     _dir = Path(data_dir) / "models"
-    _stop_leftover()
     atexit.register(stop)
     threading.Thread(target=_stop_when_idle, daemon=True).start()
 
@@ -114,6 +113,15 @@ def downloaded(model_id):
     return bool(p and p.is_file() and p.stat().st_size == _BY_ID[model_id]["size"])
 
 
+def choose(saved):
+    """The saved model if it is downloaded, else the best one that is: a finished download is used
+    even if Settings wasn't saved after it."""
+    if saved and downloaded(saved):
+        return saved
+    have = [m["id"] for m in MODELS if downloaded(m["id"])]
+    return recommended() if recommended() in have else (have[-1] if have else saved)
+
+
 def status():
     out = []
     for m in MODELS:
@@ -133,10 +141,16 @@ def download(model_id):
         raise ValueError("There is no such model.")
     if downloaded(model_id):
         return
+    d = _downloads.get(model_id)
+    if d and d["stop"].is_set():
+        d["thread"].join(10)            # stopped a moment ago: let it let go of the file
     with _lock:
         d = _downloads.get(model_id)
         if d and d["state"] in ("downloading", "checking"):
-            return
+            if not d["stop"].is_set():
+                return
+            if d["thread"].is_alive():
+                raise ValueError("The download is still stopping. Try again in a moment.")
         _dir.mkdir(parents=True, exist_ok=True)
         part = _dir / (m["file"] + ".part")
         have = part.stat().st_size if part.exists() else 0
@@ -146,7 +160,8 @@ def download(model_id):
                              f"{(m['size'] - have + 2**30) / 1e9:.1f} GB free, and there is {free / 1e9:.1f} GB.")
         d = _downloads[model_id] = {"done": have, "total": m["size"], "state": "downloading",
                                     "error": None, "stop": threading.Event()}
-    threading.Thread(target=_fetch, args=(m, d), daemon=True).start()
+        d["thread"] = threading.Thread(target=_fetch, args=(m, d), daemon=True)
+        d["thread"].start()
 
 
 def stop_download(model_id):
@@ -159,12 +174,17 @@ def delete(model_id):
     m = _BY_ID.get(model_id)
     if not m or not _dir:
         return
-    stop_download(model_id)
+    d = _downloads.get(model_id)
+    if d and d["thread"].is_alive():
+        # Windows can't delete a file still open: the download deletes its own.
+        d["discard"] = True
+        d["stop"].set()
+        d["thread"].join(2)
     with _lock:
         if _model == model_id:
             stop()
     for name in (m["file"], m["file"] + ".part"):
-        with contextlib.suppress(FileNotFoundError):
+        with contextlib.suppress(OSError):
             (_dir / name).unlink()
     _downloads.pop(model_id, None)
 
@@ -206,6 +226,10 @@ def _fetch(m, d):
         d["state"] = "error"
         d["error"] = str(e) if isinstance(e, RuntimeError) else \
             f"The download stopped: {e}. Press Go on to carry on from where it stopped."
+    finally:
+        if d.get("discard"):
+            with contextlib.suppress(OSError):
+                part.unlink()
 
 
 # ── The server ──
@@ -247,10 +271,9 @@ def ensure(model_id):
         # Nothing of MedSearch's own surroundings: no proxy, no settings for the server.
         env = {"LLAMA_API_KEY": key, "PATH": os.environ.get("PATH", ""),
                **{k: os.environ[k] for k in ("SYSTEMROOT", "WINDIR", "TEMP", "TMP", "TMPDIR") if k in os.environ}}
-        log = open(_dir / "runner.log", "wb")
-        _proc = subprocess.Popen(args, env=env, stdin=subprocess.DEVNULL, stdout=log, stderr=log,
-                                 cwd=str(_dir), creationflags=0x08000000 if _WINDOWS else 0)
-        log.close()
+        with open(_dir / "runner.log", "wb") as log:
+            _proc = subprocess.Popen(args, env=env, stdin=subprocess.DEVNULL, stdout=log, stderr=log,
+                                     cwd=str(_dir), creationflags=0x08000000 if _WINDOWS else 0)
         _hold_with_medsearch(_proc)
         (_dir / "runner.pid").write_text(str(_proc.pid))
         _base, _key, _model, _ctx = f"http://127.0.0.1:{port}", key, model_id, ctx
@@ -305,9 +328,8 @@ def _stop_when_idle():
     while True:
         time.sleep(15)
         with _lock:
-            idle = _proc and not _busy and time.time() - _last_used > IDLE
-        if idle:
-            stop()
+            if _proc and not _busy and time.time() - _last_used > IDLE:
+                stop()
 
 
 def _log_tail():
@@ -345,8 +367,9 @@ def _hold_with_medsearch(proc):
         pass
 
 
-def _stop_leftover():
-    """A model left running by a MedSearch that was ended by force is stopped."""
+def stop_leftover():
+    """A model left running by a MedSearch that was ended by force is stopped. Only for the copy
+    that serves: one handing over to a running MedSearch would stop that one's model."""
     try:
         pid = int((_dir / "runner.pid").read_text())
     except Exception:

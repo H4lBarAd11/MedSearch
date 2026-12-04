@@ -244,14 +244,13 @@ final class Browser: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDel
     }
 
     // The page's own dialogs.
-    var dialog: (text: String, asks: Bool, answer: (Bool) -> Void)?
+    var dialog: PageDialog?
     func webView(_ w: WKWebView, runJavaScriptAlertPanelWithMessage m: String, initiatedByFrame f: WKFrameInfo) async {
-        await withCheckedContinuation { c in dialog = (m, false, { _ in c.resume() }) }
+        await withCheckedContinuation { c in dialog = PageDialog(text: m, asks: false) { _ in c.resume() } }
     }
     func webView(_ w: WKWebView, runJavaScriptConfirmPanelWithMessage m: String, initiatedByFrame f: WKFrameInfo) async -> Bool {
-        await withCheckedContinuation { c in dialog = (m, true, { c.resume(returning: $0) }) }
+        await withCheckedContinuation { c in dialog = PageDialog(text: m, asks: true) { c.resume(returning: $0) } }
     }
-    func answer(_ yes: Bool) { let d = dialog; dialog = nil; d?.answer(yes) }
 }
 
 private struct WebPane: ViewRepresentable {
@@ -305,9 +304,21 @@ struct ArticlePage: View {
         .onAppear { if root.web.url == nil { root.paper = page.paper; root.web.load(URLRequest(url: page.url)) } }
         .alert("Couldn’t open the page", isPresented: Binding(get: { b.problem != nil }, set: { if !$0 { b.problem = nil } })) { Button("OK") {} } message: { Text(b.problem ?? "") }
         .alert("Download finished", isPresented: Binding(get: { b.said != nil }, set: { if !$0 { b.said = nil } })) { Button("OK") {} } message: { Text(b.said ?? "") }
-        .alert(b.host, isPresented: Binding(get: { b.dialog != nil }, set: { if !$0 { b.answer(false) } })) {
-            Button("OK") { b.answer(true) }
-            if b.dialog?.asks == true { Button("Cancel", role: .cancel) { b.answer(false) } }
-        } message: { Text(b.dialog?.text ?? "") }
+        // The alert may clear itself before or after its button runs: closing counts as Cancel only if no button came first.
+        .alert(b.host, isPresented: Binding(get: { b.dialog != nil }, set: {
+            if !$0, let d = b.dialog { b.dialog = nil; Task { @MainActor in d.answer(false) } }
+        }), presenting: b.dialog) { d in
+            Button("OK") { b.dialog = nil; d.answer(true) }
+            if d.asks { Button("Cancel", role: .cancel) { b.dialog = nil; d.answer(false) } }
+        } message: { d in Text(d.text) }
     }
+}
+
+/// A page's alert or confirm(), answered once whatever closes it.
+@MainActor final class PageDialog {
+    let text: String
+    let asks: Bool
+    private var reply: ((Bool) -> Void)?
+    init(text: String, asks: Bool, reply: @escaping (Bool) -> Void) { self.text = text; self.asks = asks; self.reply = reply }
+    func answer(_ yes: Bool) { let r = reply; reply = nil; r?(yes) }
 }

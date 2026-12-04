@@ -1908,15 +1908,28 @@ async function loadBuiltin(action, id) {
   renderBuiltin();
   clearTimeout(_builtinTimer);
   const busy = res.models.some(m => m.download && ['downloading', 'checking'].includes(m.download.state));
-  const open = !document.getElementById('settingsOverlay').hidden;
+  const open = document.getElementById('settingsOverlay').classList.contains('open');
   if (busy && open) _builtinTimer = setTimeout(() => loadBuiltin(), 1000);
 }
 function renderBuiltin() {
   const wrap = document.getElementById('builtinList');
   if (!wrap) return;
+  // While only the numbers move, the rows stay: a redraw would swallow a click on Stop.
+  const shape = JSON.stringify([builtinModel, builtin.models.map(m => [m.id, m.downloaded, (m.download || {}).state, (m.download || {}).error])]);
+  if (shape === renderBuiltin.shape && wrap.children.length) {
+    builtin.models.forEach((m, i) => {
+      const d = m.download || {}, row = wrap.children[i];
+      const pct = d.total ? Math.floor(100 * d.done / d.total) : 0;
+      const bar = row && row.querySelector('progress'), label = row && row.querySelector('.builtin-pct');
+      if (bar) bar.value = pct;
+      if (label) label.textContent = pct + '%';
+    });
+    return;
+  }
+  renderBuiltin.shape = shape;
   wrap.innerHTML = builtin.models.map(m => {
     const d = m.download || {};
-    const id = escHtml(m.id);
+    const id = escAttr(m.id);
     let right;
     if (m.downloaded) {
       right = `<span class="proxy-status set">✓ downloaded</span>
@@ -1924,7 +1937,7 @@ function renderBuiltin() {
     } else if (d.state === 'downloading') {
       const pct = d.total ? Math.floor(100 * d.done / d.total) : 0;
       right = `<progress max="100" value="${pct}" aria-label="Downloading ${escHtml(m.name)}"></progress>
-        <span class="proxy-status">${pct}%</span>
+        <span class="proxy-status builtin-pct">${pct}%</span>
         <button class="proxy-edit" type="button" onclick="loadBuiltin('stop', '${id}')">Stop</button>`;
     } else if (d.state === 'checking') {
       right = `<span class="proxy-status unset">checking…</span>`;
@@ -3083,8 +3096,11 @@ async function saveSettings() {
   if (aiProvider === 'local') {
     payload.local_ai_runs = localRuns;
     if (builtinModel) payload.local_builtin_model = builtinModel;
-    payload.local_ai_url = document.getElementById('set_local_url').value.trim();
-    payload.local_ai_model = document.getElementById('set_local_model').value || localModel;
+    // A hidden address isn't checked: an old one can't stop a save.
+    if (localRuns === 'server' || !builtin.available) {
+      payload.local_ai_url = document.getElementById('set_local_url').value.trim();
+      payload.local_ai_model = document.getElementById('set_local_model').value || localModel;
+    }
   }
   // The id is kept, so a predefined URL returns to its slot and isn't duplicated as custom.
   const cleanProxies = institutionProxies

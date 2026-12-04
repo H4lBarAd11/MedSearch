@@ -16,7 +16,7 @@ cp "$ROOT"/{app,runner,secrets_store,secitem,signins,article_windows,wincred}.py
 cp -R "$ROOT/static" "$ROOT/templates" "$B/Support/app/"
 # The model runner, Mac only: packaging/build-llama.sh makes it.
 rm -rf "$B/Support/llama"; mkdir -p "$B/Support/llama"
-[ -x "$ROOT/build/llama/llama-server" ] && cp "$ROOT/build/llama/llama-server" "$B/Support/llama/" \
+[ -x "$ROOT/build/llama/llama-server" ] && cp "$ROOT/build/llama/llama-server" "$ROOT/build/llama/LICENSE" "$B/Support/llama/" \
   || echo "No model runner: the built-in model won't be offered. Run packaging/build-llama.sh to make it."
 if [ ! -d "$B/Support/mac/Python.xcframework" ]; then
   curl -fsSL -o "$B/mac.tar.gz" "$PY_URL/Python-3.14-macOS-support.b12.tar.gz"

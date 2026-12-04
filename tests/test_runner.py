@@ -273,3 +273,29 @@ def test_the_choice_is_saved(client, auth, monkeypatch, tmp_path):
     client.post("/settings", json={"local_ai_runs": "elsewhere", "local_builtin_model": "../x"},
                 headers=auth, base_url=BASE)
     assert A.CONFIG["local_ai_runs"] == "server" and A.CONFIG["local_builtin_model"] == "qwen3-8b"
+
+
+def test_starting_stops_no_running_model(monkeypatch, tmp_path):
+    killed = []
+    monkeypatch.setattr(R.os, "kill", lambda *a: killed.append(a))
+    (tmp_path / "models").mkdir()
+    (tmp_path / "models" / "runner.pid").write_text("12345")
+    R.setup(tmp_path)
+    assert killed == [] and (tmp_path / "models" / "runner.pid").exists()
+
+
+def test_a_finished_download_is_used_without_saving_settings(models):
+    R._dir.mkdir(parents=True)
+    assert R.choose("") == ""
+    (R._dir / "tiny.gguf").write_bytes(BODY)
+    assert R.choose("") == "tiny" and R.choose("qwen3-8b") == "tiny"
+
+
+def test_deleting_during_a_download_leaves_nothing(monkeypatch, models):
+    serve(monkeypatch, Site())
+    R.download("tiny")
+    R.delete("tiny")
+    t = next(iter(R._downloads.values()), {}).get("thread")
+    if t:
+        t.join(5)
+    assert not R.downloaded("tiny") and not [p for p in R._dir.iterdir() if p.suffix in (".gguf", ".part")]

@@ -42,6 +42,8 @@ actor Engine {
     static let shared = Engine()
     private var address: (port: String, token: String)?
     private var started = false
+    /// Python starts once per launch: after a failed start, its first reason is the true one.
+    private var startFailure: String?
 
     struct Failure: LocalizedError {
         let text: String
@@ -50,6 +52,7 @@ actor Engine {
 
     private func start() throws -> (port: String, token: String) {
         if let address { return address }
+        if let startFailure { throw Failure(text: startFailure) }
         guard let resources = Bundle.main.resourceURL else { throw Failure(text: "The app has no resources.") }
         var problem: NSString?
         let answer: String?
@@ -67,6 +70,7 @@ actor Engine {
             let data = URL.applicationSupportDirectory.appending(path: "MedSearchNativeTrial")
             answer = MSStartEngine(home.path, paths.map(\.path), data.path, &problem)
             started = answer != nil
+            if answer == nil { startFailure = (problem as String?) ?? "The search engine didn't start." }
         }
         guard let answer else { throw Failure(text: (problem as String?) ?? "The search engine didn't start.") }
         let parts = answer.split(separator: " ").map(String.init)

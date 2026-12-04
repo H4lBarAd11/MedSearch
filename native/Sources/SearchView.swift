@@ -23,7 +23,7 @@ struct SearchView: View {
 
     private var asking: Bool { !narrow && model.panel == .assistant }
     private var askWidth: CGFloat { min(400, room * 0.4) }
-    /// The dock gives up what the ask box needs.
+    /// On iPad the dock gives up what the ask box needs.
     private var dockItem: CGFloat? {
         #if os(macOS)
         nil

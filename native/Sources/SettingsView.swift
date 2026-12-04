@@ -124,11 +124,12 @@ struct SettingsView: View {
                 await loadBuiltin()
             }
         }
-        .alert(deleting.map { "Delete \($0["name"].string ?? "")?" } ?? "", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } })) {
-            Button("Delete", role: .destructive) { if let id = deleting?["id"].string { Task { await loadBuiltin("delete", id) } } }
+        .alert(deleting.map { "Delete \($0["name"].string ?? "")?" } ?? "", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
+               presenting: deleting) { m in
+            Button("Delete", role: .destructive) { if let id = m["id"].string { Task { await loadBuiltin("delete", id) } } }
             Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("It frees \(gb(deleting?["size"].double ?? 0)). To use it again, it has to be downloaded again.")
+        } message: { m in
+            Text("It frees \(gb(m["size"].double ?? 0)). To use it again, it has to be downloaded again.")
         }
     }
 

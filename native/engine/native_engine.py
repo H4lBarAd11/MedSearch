@@ -19,6 +19,7 @@ def start(data_dir):
     import certifi
     os.environ.setdefault("SSL_CERT_FILE", certifi.where())
     import app as engine
+    engine.runner.stop_leftover()
     engine.app.add_url_rule("/native/start", "native_start", _start_values)
     return serve()
 

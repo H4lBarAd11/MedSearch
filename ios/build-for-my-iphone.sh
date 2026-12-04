@@ -186,12 +186,12 @@ fi
 [ -d "$APP" ] || fail "The build left no app at $APP (full log: $LOG)."
 # Nothing is installed unless the code in the app is the code here.
 STAGED="$IOS/build/medsearch/ios/xcode/MedSearch/app"
-for f in app.py VERSION medsearch/shell.py medsearch/chrome.py \
+for f in app.py runner.py VERSION medsearch/shell.py medsearch/chrome.py \
          static/js/app.js static/css/app.css templates/index.html; do
   cmp -s "$STAGED/$f" "$APP/app/$f" || fail "The app was built with an old copy of $f: nothing installed (full log: $LOG)."
 done
 # The shell is in ios/src/; the rest is the desktop app's own.
-for f in app.py VERSION medsearch/shell.py static/js/app.js; do
+for f in app.py runner.py VERSION medsearch/shell.py static/js/app.js; do
   src="$IOS/src/$f"; [ -f "$src" ] || src="$IOS/../$f"
   cmp -s "$src" "$APP/app/$f" || fail "The app's $f is not the one in the source: nothing installed (full log: $LOG)."
 done

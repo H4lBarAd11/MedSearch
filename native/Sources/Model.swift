@@ -323,6 +323,8 @@ final class SearchModel {
             var errors: [(String, String)] = []
             do {
                 for try await ev in Engine.shared.events("/search_stream", .object(body)) {
+                    // A cancelled stream still hands over what it had already received.
+                    if Task.isCancelled { break }
                     switch ev["type"].string {
                     case "mesh": mesh = ev["mesh"].list.compactMap { m in m["text"].string.map { ($0, m["type"].string == "spelling") } }
                     case "doi_lookup": doiLookup = ev["dois"].list.count
@@ -511,7 +513,7 @@ final class SearchModel {
         }
         aiOn = on
         post("/ai/toggle", ["enabled": .flag(on)])
-        if !on { closeSynthesis(); chat?.cancel(); thinking = false }
+        if !on { closeSynthesis(); chat?.cancel(); thinking = false; if panel == .assistant { panel = nil } }
     }
 
     func openSynthesis() {
@@ -522,6 +524,7 @@ final class SearchModel {
         synthesisTask = Task {
             do {
                 for try await ev in Engine.shared.events("/synthesis") {
+                    if Task.isCancelled { break }
                     if ev["type"].string == "chunk" { synthesis += ev["text"].string ?? "" }
                     if ev["type"].string == "error" { throw Engine.Failure(text: ev["text"].string ?? "The AI gave no answer.") }
                 }
@@ -562,14 +565,15 @@ final class SearchModel {
                 var read: [Int] = []
                 await readFree(["question": .text(words)])
                 for try await ev in Engine.shared.events("/assistant/chat", .object(["messages": .list(sent)])) {
+                    if Task.isCancelled { break }
                     if ev["type"].string == "basis" { read = ev["read"].list.compactMap(\.int) }
                     if ev["type"].string == "chunk" {
                         if !started { messages.append(Message(mine: false, text: "", read: read)); started = true }
-                        messages[messages.count - 1].text += ev["text"].string ?? ""
+                        if let last = messages.indices.last, !messages[last].mine { messages[last].text += ev["text"].string ?? "" }
                     }
                     if ev["type"].string == "error" {
                         // Dropped, so it is not sent back as context.
-                        if started { messages.removeLast() }
+                        if started, messages.last?.mine == false { messages.removeLast() }
                         throw Engine.Failure(text: ev["text"].string ?? "The AI gave no answer.")
                     }
                 }

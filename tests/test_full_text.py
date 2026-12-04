@@ -5,6 +5,7 @@ import pytest
 import app as A
 from conftest import BASE
 
+REAL_AI_TEXT = A.ai_text
 TITLE = "Awake mapping of the uncinate fasciculus in glioma surgery"
 DOI = "10.1000/xyz.1"
 
@@ -221,3 +222,35 @@ def test_a_question_about_one_paper_gets_all_of_it(asked):
     list(A.assistant_chat_stream([{"role": "user", "content": "What drug dose does paper 1 use?"}], "q", [paper()]))
     system = " ".join(b["text"] for b in asked[0]["system"])
     assert "The whole text:" in system and "Background sentence" in system
+
+
+def test_the_papers_most_likely_to_answer_come_first():
+    texts = [(f"[{n}] t", "Patients were seen in clinic. " * 20) for n in range(1, 8)]
+    texts.append(("[8] t", "Stimulation at 4 mA mapped the uncinate fasciculus in patients."))
+    found = A.best_passages("uncinate fasciculus stimulation", texts, 100_000, each=1)
+    assert found[0][0] == "[8] t"
+
+
+@pytest.mark.parametrize("call", ["text", "stream"])
+def test_full_texts_go_nowhere_once_the_provider_is_online(monkeypatch, call):
+    monkeypatch.setattr(A, "ai_provider", lambda: "anthropic")
+    monkeypatch.setattr(A, "_ai_open", lambda *a, **k: pytest.fail("sent online"))
+    payload = {"model": "m", "messages": [{"role": "user", "content": "the full text"}]}
+    if call == "text":
+        with pytest.raises(RuntimeError, match="only to a model on this computer"):
+            REAL_AI_TEXT(payload, local_only=True)
+    else:
+        assert "only to a model on this computer" in events(A.ai_stream(payload, local_only=True))[0]["text"]
+
+
+def test_a_slow_step_keeps_the_page_waiting():
+    import time
+
+    def slow():
+        time.sleep(0.05)
+        return 7
+    got = []
+
+    def run():
+        got.append((yield from A._waiting(slow, pause=0.01)))
+    assert ":keep-alive\n\n" in list(run()) and got == [7]

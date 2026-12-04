@@ -22,6 +22,7 @@ the book sources at the same time, and the answers come back as one list."""
 sources = [
     "src/medsearch",
     "../app.py",
+    "../runner.py",
     "../secrets_store.py",
     "../secitem.py",
     "../signins.py",

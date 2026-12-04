@@ -20,6 +20,8 @@ struct MedSearchTrial: App {
         .defaultSize(width: 1180, height: 780)
         .windowStyle(.hiddenTitleBar)
         .commands {
+            // One window: a second would open every sheet and alert twice.
+            CommandGroup(replacing: .newItem) {}
             CommandGroup(replacing: .appSettings) {
                 Button("Settings…") { model.panel = .settings }.keyboardShortcut(",")
             }
@@ -62,7 +64,7 @@ extension Color {
     static let inset = pair(0xECE9DC, 0x33312B)
     static let wordmark = pair(0x6E8B6E, 0x93B293)   // display size only
     static let soft = pair(0x585855, 0xA3A095)
-    /// SnowCOM's lens: the chosen button's colour, and the tint of the glass behind it.
+    /// The chosen button's colour, and the tint of the glass behind it.
     static let chosenInk = pair(0x4F684F, 0xA9C6A9)
     static let lensTint = pair(0x6E8B6E, 0x93B293, alpha: (0.16, 0.24))
 
