@@ -1,0 +1,39 @@
+name: MedSearchTrial
+options: {deploymentTarget: {iOS: "26.0", macOS: "26.0"}, createIntermediateGroups: true}
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    ARCHS: arm64
+    CURRENT_PROJECT_VERSION: "1"
+    MARKETING_VERSION: "0.1"
+    SWIFT_OBJC_BRIDGING_HEADER: Sources/Bridging.h
+    HEADER_SEARCH_PATHS: ["$(BUILT_PRODUCTS_DIR)/Python.framework/Headers"]
+    ENABLE_USER_SCRIPT_SANDBOXING: "NO"
+targets:
+  MedSearchTrial-macOS:
+    type: application
+    platform: macOS
+    sources: [Sources]
+    settings: {base: {PRODUCT_NAME: MedSearch Trial, PRODUCT_BUNDLE_IDENTIFIER: com.halbarad.medsearch.trial.mac, CODE_SIGN_IDENTITY: "-", CODE_SIGN_STYLE: Manual, ENABLE_HARDENED_RUNTIME: "NO"}}
+    dependencies: [{framework: Support/mac/Python.xcframework, embed: true}]
+    info: {path: build-info/mac.plist, properties: {CFBundleDisplayName: MedSearch Trial, NSAppTransportSecurity: {NSAllowsLocalNetworking: true, NSAllowsArbitraryLoadsInWebContent: true}, NSLocalNetworkUsageDescription: "MedSearch connects to the AI model on your own computer, if you choose one in Settings."}}
+    postBuildScripts:
+      - {name: Engine, basedOnDependencyAnalysis: false, script: 'rsync -a --delete "$PROJECT_DIR/Support/app/" "$CODESIGNING_FOLDER_PATH/Contents/Resources/app/" && rsync -a "$PROJECT_DIR/Support/llama/" "$CODESIGNING_FOLDER_PATH/Contents/Resources/app/llama/" && rsync -a --delete "$PROJECT_DIR/Support/mac/packages/" "$CODESIGNING_FOLDER_PATH/Contents/Resources/app_packages/"'}
+  MedSearchTrial-iOS:
+    type: application
+    platform: iOS
+    sources: [Sources]
+    settings: {base: {PRODUCT_NAME: MedSearch Trial, PRODUCT_BUNDLE_IDENTIFIER: com.halbarad.medsearch.trial, TARGETED_DEVICE_FAMILY: "1,2", CODE_SIGN_STYLE: Automatic, ASSETCATALOG_COMPILER_APPICON_NAME: ""}}
+    dependencies: [{framework: Support/ios/Python.xcframework, embed: true}]
+    info:
+      path: build-info/ios.plist
+      properties: {CFBundleDisplayName: MedSearch Trial, NSAppTransportSecurity: {NSAllowsLocalNetworking: true, NSAllowsArbitraryLoadsInWebContent: true}, NSLocalNetworkUsageDescription: "MedSearch connects to the AI model on your own computer, if you choose one in Settings.", UILaunchScreen: {}, UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]}
+    postBuildScripts:
+      - name: Engine
+        basedOnDependencyAnalysis: false
+        script: |
+          set -e
+          source "$PROJECT_DIR/Support/ios/Python.xcframework/build/utils.sh"
+          rsync -a --delete "$PROJECT_DIR/Support/app/" "$CODESIGNING_FOLDER_PATH/app/"
+          rsync -a --delete "$PROJECT_DIR/Support/ios/packages/" "$CODESIGNING_FOLDER_PATH/app_packages/"
+          install_python Support/ios/Python.xcframework app app_packages
