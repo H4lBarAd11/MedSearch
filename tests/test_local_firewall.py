@@ -32,12 +32,14 @@ def lookup(monkeypatch):
 
 
 @pytest.mark.parametrize("ip", ["127.0.0.1", "::1", "192.168.1.20", "10.0.0.4", "172.20.0.3", "fe80::1%en0",
-                                "fd12::1", "::ffff:192.168.1.2"])
+                                "fd12::1", "::ffff:192.168.1.2", "100.64.0.1", "100.101.102.103",
+                                "100.127.255.254", "fd7a:115c:a1e0::1"])
 def test_this_computer_and_the_users_network_are_allowed(ip):
     assert A._own_address(ip)
 
 
-@pytest.mark.parametrize("ip", ["8.8.8.8", "2606:4700::1111", "172.32.0.1", "100.64.0.1", "0.0.0.0", "224.0.0.1",
+@pytest.mark.parametrize("ip", ["8.8.8.8", "2606:4700::1111", "172.32.0.1", "100.63.255.255", "100.128.0.1",
+                                "0.0.0.0", "224.0.0.1",
                                 "::ffff:8.8.8.8", "64:ff9b::808:808", "192.0.2.1", "nonsense"])
 def test_the_internet_is_not(ip):
     assert not A._own_address(ip)

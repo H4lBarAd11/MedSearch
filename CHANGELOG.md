@@ -11,6 +11,7 @@ one line per change, in plain words, no internals.
 - On iPhone and iPad with iOS 26 or later, the app you build yourself is the one made for iOS 26.
 - The AI can use a free model on your own computer, with no key and no other app: pick Local under AI provider in Settings, then download a model there. MedSearch runs it only while you use AI, and never online. Ollama and LM Studio work too. The monthly limit doesn't apply to local models.
 - With a local model, Explain and the assistant read the whole paper when it's free on PubMed Central, not just the abstract.
+- A local model on another of your computers can be reached over Tailscale, as well as on your own network: on an iPhone or iPad, give the computer's Tailscale address or name in Settings.
 - Everything the AI writes now says so, and reminds you to check it against the papers: on screen, in the setup guide and in exported files.
 - The AI keeps closer to the papers: it is told to use only the abstract, to say what the abstract doesn't state, and to say when a paper is one patient or a small series. A synthesis now reads whole abstracts where they fit, so it costs a little more with Anthropic or OpenRouter.
 - A paper that any database marks as retracted is marked in the results. Before, the mark could be lost when another database returned the same paper first. Retracted papers sent to Zotero say so there too.

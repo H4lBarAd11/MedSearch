@@ -1294,6 +1294,7 @@ class LocalBlocked(RuntimeError):
 
 _OWN_NETWORKS = [ipaddress.ip_network(n) for n in (
     "127.0.0.0/8", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16",
+    "100.64.0.0/10",                   # Tailscale's addresses, and some providers' shared ones
     "::1/128", "fc00::/7", "fe80::/10")]
 _LOCAL_BLOCKED = ("Blocked: {} is on the internet. A local model must run on this computer, "
                   "or on one in your own network.")

@@ -345,7 +345,8 @@ the internet.
 
 Other servers that speak OpenAI's language, such as llama.cpp and vLLM, work too if they
 ask for no key. On an iPhone or iPad, give the address of your computer, with the model's
-server open to your network.
+server open to your network. Over [Tailscale](https://tailscale.com), the computer's
+Tailscale address or name works too, from anywhere.
 
 > [!NOTE]
 > A local model is slower, so the one-line summaries of a long result list can take several
