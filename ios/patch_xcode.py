@@ -154,6 +154,14 @@ def launch_keys() -> str:
     return "launch screen: the storyboard, UILaunchScreen removed"
 
 
+def brain_symbols() -> str:
+    """The dock's brains, drawn as on the web page (native/icons/symbols.py writes them)."""
+    here = Path(__file__).resolve().parent / "icons" / "symbols"
+    for folder in here.glob("*.symbolset"):
+        shutil.copytree(folder, ASSETS / folder.name, dirs_exist_ok=True)
+    return "symbols: " + ", ".join(sorted(f.stem for f in here.glob("*.symbolset")))
+
+
 def bundle_id_from_build_setting() -> str:
     """A build setting, not a fixed id: no two teams may register one id."""
     import plistlib
@@ -176,6 +184,7 @@ def main() -> None:
     print(shrink_image())
     print(patch_storyboard())
     print(launch_keys())
+    print(brain_symbols())
     print(bundle_id_from_build_setting())
 
 

@@ -21,17 +21,24 @@ NSArray = ObjCClass("NSArray")
 TOUCH_UP_INSIDE = 1 << 6
 FLEX_WIDTH_HEIGHT = 2 | 16
 
-# In the page's order (#dock .dock-btn): SF Symbol, label, shown on a phone.
+# In the page's order (#dock .dock-btn): symbol, label, shown on a phone.
 DOCK = [
     ("house", "Home", True),
     ("slider.horizontal.3", "Options", True),
     ("clock.arrow.circlepath", "History", True),
     ("list.clipboard", "Guidelines", True),
-    ("bubble.left.and.text.bubble.right", "Assistant", True),
-    ("sparkles", "AI", True),
+    ("medsearch.assistant", "Assistant", True),
+    ("medsearch.brain", "AI", True),
     ("gearshape", "Settings", True),
     ("questionmark.circle", "Help", True),
 ]
+
+
+
+def _symbol(name):
+    """MedSearch's own brains are in the app's assets (patch_xcode.py); the rest are SF Symbols."""
+    return UIImage.imageNamed_(name) if name.startswith("medsearch.") else UIImage.systemImageNamed_(name)
+
 
 PILL_H = 56
 CHIP_H = 44
@@ -166,13 +173,13 @@ class NativeChrome:
             b = UIButton.buttonWithType_(1)
             b.tag = i
             b.tintColor = _ui(UIColor, "labelColor")
-            b.setImage_forState_(UIImage.systemImageNamed_(symbol), 0)
+            b.setImage_forState_(_symbol(symbol), 0)
             b.setPreferredSymbolConfiguration_forImageInState_(symbol_cfg, 0)
             if wide:
                 try:
                     UIButtonConfiguration = ObjCClass("UIButtonConfiguration")
                     cfg = UIButtonConfiguration.plainButtonConfiguration()
-                    cfg.image = UIImage.systemImageNamed_(symbol)
+                    cfg.image = _symbol(symbol)
                     cfg.imagePlacement = 1      # top
                     cfg.imagePadding = 3
                     cfg.baseForegroundColor = _ui(UIColor, "labelColor")

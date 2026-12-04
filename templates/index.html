@@ -45,6 +45,7 @@
     aiOn:               {{ 'true' if ai_on else 'false' }},
     hasAiKey:           {{ 'true' if has_ai_key else 'false' }},
     aiProvider:         {{ ai_provider | tojson }},
+    builtinAvailable:   {{ builtin_available | default(false) | tojson }},
   };
 </script>
 <script src="/static/js/boot.js?v={{ asset_v }}"></script>
@@ -59,8 +60,8 @@
   <symbol id="i-search" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6"/><path d="m15 15 5 5"/></g></symbol>
   <symbol id="i-history" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3"/><path d="M4 4.5v3.5h3.5"/><path d="M12 8v4.2l2.8 1.8"/></g></symbol>
   <symbol id="i-guidelines" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="4.5" width="14" height="16" rx="2"/><path d="M9 3.5h6v3H9z"/><path d="M8.5 11h7M8.5 14.5h7M8.5 18h4"/></g></symbol>
-  <symbol id="i-chat" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 5.5h15v10h-9l-4.5 3.5v-3.5H4.5z"/></g></symbol>
-  <symbol id="i-sparkle" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M12 3.5c.6 4 2.5 5.9 6.5 6.5-4 .6-5.9 2.5-6.5 6.5-.6-4-2.5-5.9-6.5-6.5 4-.6 5.9-2.5 6.5-6.5z"/><path d="M18.5 15.5c.2 1.4.9 2.1 2.3 2.3-1.4.2-2.1.9-2.3 2.3-.2-1.4-.9-2.1-2.3-2.3 1.4-.2 2.1-.9 2.3-2.3z"/></g></symbol>
+  <symbol id="i-assistant" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21v-3.2H7.4a1.6 1.6 0 0 1-1.6-1.6v-2.4H4.2l1.7-3.6A7.4 7.4 0 0 1 20.4 10.4c0 2.7-1.1 4.2-2.4 5.5v5.1"/><g transform="translate(7.6 3.9) scale(.475)" stroke-width="2.05"><path d="M7.6 15C6.9 14.3 5.9 14.3 4.8 14 3 13.6 2.1 12 2.5 10.3 2.5 8.4 3.6 7 5.2 6.3 6.2 4.8 8 4 9.8 4.1 11.1 3.2 13.2 3.2 14.5 4 16.2 3.9 17.9 4.8 18.7 6.1 20.4 6.9 21.5 8.5 21.4 10.3 22.1 11.8 21.8 13.6 20.6 14.5 19.6 15 18.4 15.1 17.3 15.2 15.8 16.3 13.8 17.3 11.9 17.6 10.2 18 8.2 17.9 7.4 17 6.9 16.4 7 15.6 7.6 15zM7.6 15C8.6 13.4 11.4 12.3 14.6 10.8M13.2 3.6C12.5 5.2 13 6.4 12 7.8 11.6 8.6 11.7 9.6 11.2 10.4M20.3 14.8C21 16.6 20 18.8 18 19 16.4 19.2 15 18.2 14.7 16.8"/></g></g></symbol>
+  <symbol id="i-brain" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><path d="M7.6 15C6.9 14.3 5.9 14.3 4.8 14 3 13.6 2.1 12 2.5 10.3 2.5 8.4 3.6 7 5.2 6.3 6.2 4.8 8 4 9.8 4.1 11.1 3.2 13.2 3.2 14.5 4 16.2 3.9 17.9 4.8 18.7 6.1 20.4 6.9 21.5 8.5 21.4 10.3 22.1 11.8 21.8 13.6 20.6 14.5 19.6 15 18.4 15.1 17.3 15.2 15.8 16.3 13.8 17.3 11.9 17.6 10.2 18 8.2 17.9 7.4 17 6.9 16.4 7 15.6 7.6 15zM7.6 15C8.6 13.4 11.4 12.3 14.6 10.8M13.2 3.6C12.5 5.2 13 6.4 12 7.8 11.6 8.6 11.7 9.6 11.2 10.4M20.3 14.8C21 16.6 20 18.8 18 19 16.4 19.2 15 18.2 14.7 16.8M12.1 17.6C12.4 19 12.8 20.3 13.4 21.6M15.2 18.1C15.5 19.2 16 20.3 16.5 21.2M4.6 9.6C5.8 8.9 6.7 9 7.8 10.1M16.2 4.3C15.6 5.8 16.3 6.9 18.4 8.2M9.9 15.5C11.9 15.4 13.9 14.6 16.3 13.4"/></g></symbol>
   <symbol id="i-settings" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M10.38 4.98 L10.53 2.72 A9.40 9.40 0 0 1 13.47 2.72 L13.62 4.98 A7.20 7.20 0 0 1 15.82 5.89 L17.53 4.40 A9.40 9.40 0 0 1 19.60 6.47 L18.11 8.18 A7.20 7.20 0 0 1 19.02 10.38 L21.28 10.53 A9.40 9.40 0 0 1 21.28 13.47 L19.02 13.62 A7.20 7.20 0 0 1 18.11 15.82 L19.60 17.53 A9.40 9.40 0 0 1 17.53 19.60 L15.82 18.11 A7.20 7.20 0 0 1 13.62 19.02 L13.47 21.28 A9.40 9.40 0 0 1 10.53 21.28 L10.38 19.02 A7.20 7.20 0 0 1 8.18 18.11 L6.47 19.60 A9.40 9.40 0 0 1 4.40 17.53 L5.89 15.82 A7.20 7.20 0 0 1 4.98 13.62 L2.72 13.47 A9.40 9.40 0 0 1 2.72 10.53 L4.98 10.38 A7.20 7.20 0 0 1 5.89 8.18 L4.40 6.47 A9.40 9.40 0 0 1 6.47 4.40 L8.18 5.89 A7.20 7.20 0 0 1 10.38 4.98 Z"/><circle cx="12" cy="12" r="3"/></g></symbol>
   <symbol id="i-help" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M9.6 9.6a2.5 2.5 0 1 1 3.4 2.3c-.6.3-1 .8-1 1.5v.4"/><path d="M12 16.8h.01"/></g></symbol>
   <symbol id="i-download" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 20h14"/></g></symbol>
@@ -104,7 +105,7 @@
     <!-- ── Synthesis panel ── -->
     <div class="synthesis-panel" id="synthesisPanel">
       <div class="synthesis-header">
-        <span class="synthesis-title"><svg class="ico" aria-hidden="true"><use href="#i-sparkle"/></svg> AI Research Synthesis</span>
+        <span class="synthesis-title"><svg class="ico" aria-hidden="true"><use href="#i-brain"/></svg> AI Research Synthesis</span>
         <div class="synthesis-header-actions">
           <button class="synthesis-stop" id="synthesisStopBtn" onclick="stopSynthesis()" style="display:none"><svg class="ico" aria-hidden="true"><use href="#i-stop"/></svg> Stop</button>
           <button class="synthesis-close" onclick="closeSynthesis()">✕</button>
@@ -160,13 +161,13 @@
   </button>
   <button class="dock-btn dock-ai" type="button" id="dockAssistant" onclick="closePanels(); toggleAssistant()"
           title="Ask the research assistant about these results">
-    <svg class="ico" aria-hidden="true"><use href="#i-chat"/></svg><span class="dock-label">Assistant</span>
+    <svg class="ico" aria-hidden="true"><use href="#i-assistant"/></svg><span class="dock-label">Assistant</span>
   </button>
   <button class="dock-btn ai-badge {{ 'ai-on' if ai_on else 'ai-off' }}" type="button" id="aiBadge"
           aria-haspopup="dialog" aria-expanded="false" onclick="togglePanel('panelAI', this)"
           data-has-key="{{ 'true' if has_ai_key else 'false' }}"
           title="AI features: on or off, and the monthly spending limit">
-    <svg class="ico" aria-hidden="true"><use href="#i-sparkle"/></svg><span class="dock-label" id="aiBadgeLabel">{{ 'AI on' if ai_on else 'AI off' }}</span>
+    <svg class="ico" aria-hidden="true"><use href="#i-brain"/></svg><span class="dock-label" id="aiBadgeLabel">{{ 'AI on' if ai_on else 'AI off' }}</span>
   </button>
   <button class="dock-btn" type="button" onclick="closePanels(); openSettings()" title="Settings and API keys">
     <svg class="ico" aria-hidden="true"><use href="#i-settings"/></svg><span class="dock-label">Settings</span>
@@ -397,12 +398,13 @@
   <div class="panel-title">AI features</div>
   <div class="ai-row">
     <span class="ai-row-text" id="aiSwitchText">Use AI
-      <small>Summaries, synthesis, Explain and the assistant, through {{ 'your local model' if ai_provider == 'local' else 'your ' ~ ai_provider_label ~ ' key' }}</small></span>
+      <small>Summaries, synthesis, Explain and the assistant{% if has_ai_key %}, through {{ 'your local model' if ai_provider == 'local' else 'your ' ~ ai_provider_label ~ ' key' }}{% endif %}</small></span>
     <input type="checkbox" id="aiSwitch" aria-labelledby="aiSwitchText" onchange="setAI(this.checked)"{{ ' checked' if ai_on }}>
   </div>
-  <div class="settings-hint" id="aiKeyHint"{{ '' if not has_ai_key else ' hidden' }}>{{ 'Needs a local model: pick one in Settings.' if ai_provider == 'local' else 'Needs an ' ~ ai_provider_label ~ ' API key: add one in Settings.' }}</div>
+  <div class="settings-hint" id="aiKeyHint"{{ '' if not has_ai_key else ' hidden' }}>{{ 'Needs a local model: pick one in Settings.' if ai_provider == 'local' else 'AI isn’t set up yet. In Settings, pick a free local model, or add an Anthropic or OpenRouter API key.' }}</div>
   <div class="settings-hint">AI answers can be wrong or leave things out. Check them against the papers. They are not medical advice.</div>
   <div class="panel-title panel-title-2">Spending this month</div>
+  <div class="settings-hint">Only for paid models (Anthropic and OpenRouter). Local models are free.</div>
   <div class="ai-spend" id="aiSpend">—</div>
   <div class="ai-row">
     <span class="ai-row-text" id="aiCapText">Monthly limit
@@ -517,6 +519,18 @@
         <input type="text" id="set_openrouter_fast" class="model-input" placeholder="anthropic/claude-haiku-4.5" autocomplete="off" spellcheck="false">
         <div class="settings-hint">The model for the long work (synthesis, Explain, the assistant) and the one for the per-article one-liners, named as OpenRouter names them. Find them at <a href="https://openrouter.ai/models" target="_blank" onclick="openInAppBrowser(this.href, 'OpenRouter — models'); return false">openrouter.ai/models</a>.</div>
       </div>
+      <div class="settings-field" id="localRunsField" hidden>
+        <label>Runs in</label>
+        <div class="sort-toggle appearance-toggle" id="localRunsToggle" role="radiogroup" aria-label="Where the local model runs">
+          <button type="button" class="sort-opt" data-runs="medsearch" onclick="setLocalRuns('medsearch')">In MedSearch</button>
+          <button type="button" class="sort-opt" data-runs="server" onclick="setLocalRuns('server')">Ollama or LM Studio</button>
+        </div>
+      </div>
+      <div class="settings-field" id="builtinField" hidden>
+        <label>Model</label>
+        <div id="builtinList"></div>
+        <div class="settings-hint">MedSearch downloads the model once, from its makers (Qwen), and runs it only while you use AI. It runs with no network, so nothing you give it leaves this computer. Answers are slower than the paid ones, and a small model makes more mistakes.</div>
+      </div>
       <div class="settings-field" id="localAiField" hidden>
         <label for="set_local_url">Server address</label>
         <input type="text" id="set_local_url" placeholder="http://localhost:11434" autocomplete="off" autocapitalize="off" spellcheck="false" onchange="loadLocalModels()">
@@ -526,7 +540,7 @@
         <label for="set_local_model">Model</label>
         <select id="set_local_model"></select>
         <div class="settings-hint" id="localModelState" role="status"></div>
-        <div class="settings-hint">Free. The text stays on the computer that runs the model, unless the model is marked online. Answers are slower than online, and a small model makes more mistakes.</div>
+        <div class="settings-hint">Free, and never online: MedSearch blocks any address on the internet and any online model. Answers are slower than the paid ones, and a small model makes more mistakes.</div>
       </div>
       <div class="settings-field">
         <label>NCBI / PubMed API key (optional — higher rate limits)</label>
@@ -727,7 +741,7 @@
 <div class="assistant-panel" id="assistantPanel">
   <div class="assistant-header">
     <div class="assistant-header-title">
-      <svg class="ico assistant-spark" aria-hidden="true"><use href="#i-sparkle"/></svg> Research Assistant
+      <svg class="ico assistant-spark" aria-hidden="true"><use href="#i-assistant"/></svg> Research Assistant
     </div>
     <button class="assistant-close" onclick="toggleAssistant()">✕</button>
   </div>

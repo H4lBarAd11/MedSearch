@@ -14,6 +14,11 @@ datas = [
     (str(ROOT / "static"), "static"),
     (str(ROOT / "VERSION"), "."),
 ]
+# The model runner, from packaging/build-llama.sh or .ps1; without it, no built-in model is offered.
+RUNNER = ROOT / "build" / "llama" / ("llama-server.exe" if WINDOWS else "llama-server")
+binaries = [(str(RUNNER), "llama")] if RUNNER.exists() else []
+if RUNNER.exists():
+    datas.append((str(RUNNER.parent / "LICENSE"), "llama"))
 if WINDOWS:
     datas.append((str(ROOT / "icon.ico"), "."))
     # PyInstaller does not see imports inside functions.
@@ -29,6 +34,7 @@ else:
 a = Analysis(
     [str(ROOT / "app.py")],
     pathex=[str(ROOT)],
+    binaries=binaries,
     datas=datas,
     hiddenimports=hidden,
     # MarkupSafe's speed-up is built for one kind of Mac, which a universal app cannot hold.

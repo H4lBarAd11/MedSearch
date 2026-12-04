@@ -311,10 +311,26 @@ conversation with the assistant costs a few cents.
 Under **Settings ▸ AI provider ▸ Local**, the AI features use a model that runs on your
 computer, or on another one of yours. There is no key and nothing to pay.
 
+**In MedSearch** (the Mac and Windows apps): no other app is needed.
+
+1. In Settings, pick **Local**, then **In MedSearch**.
+2. Press **Download** next to a model. MedSearch suggests the one that suits your
+   computer's memory: Qwen3 4B (2.5 GB) for 8 GB, Qwen3 8B (5 GB) for 16 GB, Qwen3 14B
+   (9 GB) for 32 GB. It is downloaded once, from its makers, and checked.
+3. Pick it, and save.
+
+MedSearch starts the model only while you use AI, and stops it after five idle minutes,
+which frees its memory (about 7 GB for Qwen3 8B). The model runs with no network: it
+answers only MedSearch, on this computer, and on a Mac it runs in a sandbox that blocks
+the internet.
+
+**Ollama or LM Studio**, if you already use one:
+
 1. Install [Ollama](https://ollama.com/download) or [LM Studio](https://lmstudio.ai), and
    download a model in it. In LM Studio, also turn its server on.
-2. In MedSearch's Settings, pick **Local**. The address is already right for Ollama
-   (`http://localhost:11434`); for LM Studio it is `http://localhost:1234`.
+2. In MedSearch's Settings, pick **Local**, then **Ollama or LM Studio**. The address is
+   already right for Ollama (`http://localhost:11434`); for LM Studio it is
+   `http://localhost:1234`.
 3. Pick the model from the list, and save.
 
 Other servers that speak OpenAI's language, such as llama.cpp and vLLM, work too if they
@@ -345,8 +361,10 @@ OpenAlex, for the suggestions while you type an author or institution, WorldCat 
 look for a book in a library, and your library's catalogue when you ask it for a book), to
 Zotero when you send results there with a Zotero key, to GitHub to check for a new version,
 and, with AI on, to the Anthropic API, or to OpenRouter instead when that is the provider
-in use. With a local model the AI's text goes only to the server you named; a model that
-Settings marks *online* runs on Ollama's servers, not on yours. The email address set for Unpaywall goes to Unpaywall, Crossref, NCBI and Open
+in use. With a local model the AI's text stays on your computer, or goes only to the
+server you named in your own network: MedSearch refuses internet addresses and Ollama's
+online models. Downloading a model for **In MedSearch** contacts Hugging Face, where its
+makers publish it. The email address set for Unpaywall goes to Unpaywall, Crossref, NCBI and Open
 Library, as the contact they ask apps for, and nowhere else.
 
 ---

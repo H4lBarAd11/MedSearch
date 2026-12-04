@@ -6,7 +6,8 @@ one line per change, in plain words, no internals.
 
 ## 2.8
 
-- The AI can use a free model on your own computer, with no key: install Ollama or LM Studio, then pick Local under AI provider in Settings and choose the model. The monthly limit doesn't apply to it.
+- The AI can use a free model on your own computer, with no key and no other app: pick Local under AI provider in Settings, then download a model there. MedSearch runs it only while you use AI, and never online. Ollama and LM Studio work too. The monthly limit doesn't apply to local models.
+- With a local model, Explain and the assistant read the whole paper when it's free on PubMed Central, not just the abstract.
 - Everything the AI writes now says so, and reminds you to check it against the papers: on screen, in the setup guide and in exported files.
 - The AI keeps closer to the papers: it is told to use only the abstract, to say what the abstract doesn't state, and to say when a paper is one patient or a small series. A synthesis now reads whole abstracts where they fit, so it costs a little more with Anthropic or OpenRouter.
 - A paper that any database marks as retracted is marked in the results. Before, the mark could be lost when another database returned the same paper first. Retracted papers sent to Zotero say so there too.

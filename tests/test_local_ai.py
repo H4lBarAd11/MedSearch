@@ -1,7 +1,7 @@
+import functools
 import json
 import threading
 import time
-import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
@@ -40,16 +40,21 @@ class Server:
         return next(b for p, b in reversed(self.asked) if p == path)
 
 
+def allow_local(monkeypatch):
+    """Lifts conftest's ban for the local opener: the firewall itself is in force."""
+    monkeypatch.setattr(A._LOCAL_OPENER, "open", functools.partial(type(A._LOCAL_OPENER).open, A._LOCAL_OPENER))
+
+
 @pytest.fixture
 def server(monkeypatch, tmp_path):
     s = Server()
+    allow_local(monkeypatch)
     monkeypatch.setattr(A, "USAGE_FILE", tmp_path / "usage.json")
     monkeypatch.setattr(A, "CONFIG_FILE", tmp_path / "config.json")
-    monkeypatch.setattr(A, "_LOCAL_OPENER",
-                        urllib.request.build_opener(urllib.request.ProxyHandler({})))
     A._LOCAL_KIND.clear()
     A._LOCAL_INFO.clear()
-    A.CONFIG.update(ai_provider="local", local_ai_url=s.url, local_ai_model="m")
+    A._LOCAL_CHECKED.clear()
+    A.CONFIG.update(ai_provider="local", local_ai_runs="server", local_ai_url=s.url, local_ai_model="m")
     yield s
     s.http.shutdown()
     s.http.server_close()
@@ -85,6 +90,7 @@ def events(payload):
 # ── being set up
 
 def test_a_local_model_needs_no_key_but_a_model():
+    A.CONFIG["local_ai_runs"] = "server"
     A.CONFIG.update(ai_provider="local", local_ai_model="")
     assert A.ai_active() is False
     A.CONFIG["local_ai_model"] = "m"
@@ -92,6 +98,7 @@ def test_a_local_model_needs_no_key_but_a_model():
 
 
 def test_with_no_model_chosen_the_error_says_so():
+    A.CONFIG["local_ai_runs"] = "server"
     A.CONFIG["ai_provider"] = "local"
     evs = events(ask())
     assert "Pick one" in evs[0]["text"] and evs[-1] == {"type": "done"}
@@ -136,18 +143,18 @@ def test_the_page_opens_with_a_local_model(client, server):
 
 # ── the models
 
-def test_ollamas_models_are_listed_and_online_ones_marked(client, auth, ollama):
+def test_ollamas_models_are_listed_without_the_online_ones(client, auth, ollama):
     ollama.answers["/api/tags"] = (200, {"models": [
         {"name": "gemma"}, {"name": "big:cloud", "remote_host": "https://ollama.com"},
         {"name": "nomic-embed-text"}]})
     res = client.post("/ai/local/models", headers=auth, json={"url": ollama.url}).get_json()
-    assert res["models"] == [{"name": "big:cloud", "online": True}, {"name": "gemma", "online": False}]
+    assert res["models"] == [{"name": "gemma"}]
 
 
 def test_another_servers_models_are_listed(client, auth, openai):
     openai.answers["/v1/models"] = (200, {"data": [{"id": "qwen"}, {"id": "text-embedding-x"}]})
     res = client.post("/ai/local/models", headers=auth, json={"url": openai.url}).get_json()
-    assert res["models"] == [{"name": "qwen", "online": False}]
+    assert res["models"] == [{"name": "qwen"}]
 
 
 def test_a_server_that_is_off_is_said_plainly(client, auth, server):

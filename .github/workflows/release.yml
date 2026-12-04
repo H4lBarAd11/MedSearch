@@ -57,6 +57,9 @@ jobs:
       - name: Tests
         run: python -m pytest -q
 
+      - name: The model runner (Intel and Apple silicon)
+        run: packaging/build-llama.sh
+
       - name: Build the app and the .dmg (Intel and Apple silicon)
         env:
           MEDSEARCH_TARGET_ARCH: universal2
@@ -159,6 +162,10 @@ jobs:
           $have = (Get-Command iscc.exe -ErrorAction SilentlyContinue) -or
                   (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")
           if (-not $have) { choco install innosetup -y --no-progress }
+
+      - name: The model runner
+        shell: pwsh
+        run: ./packaging/build-llama.ps1 -Arch $env:ARCH
 
       - name: Build MedSearch.exe and Setup
         shell: pwsh

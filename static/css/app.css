@@ -1400,6 +1400,11 @@ body {
   padding: 4px 12px;
   white-space: nowrap;
 }
+.builtin-meta { font-size: 0.7rem; color: var(--text3); margin-right: auto; }
+.builtin-row .proxy-name { margin-right: 0; }
+.builtin-row progress { width: 90px; accent-color: var(--accent); }
+.builtin-row .settings-hint { flex-basis: 100%; margin: 0 0 0 26px; }
+.builtin-row { flex-wrap: wrap; }
 .proxy-row .proxy-edit:hover { border-color: var(--accent); color: var(--accent-text); }
 .proxy-row .proxy-del {
   flex-shrink: 0;

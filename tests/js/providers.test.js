@@ -3,7 +3,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { load } from "./load.mjs";
 
-const fns = load(["renderAiProvider", "setAiProvider", "closeSettings", "_aiNeeds", "loadLocalModels", "escHtml"]);
+const fns = load(["renderAiProvider", "setAiProvider", "setLocalRuns", "_loadLocal", "closeSettings", "_aiNeeds",
+                  "loadLocalModels", "loadBuiltin", "renderBuiltin", "escHtml", "_gb"]);
 
 function fakePage() {
   const els = {};
@@ -20,13 +21,19 @@ function fakePage() {
   return {els, buttons};
 }
 
-function setup(provider) {
+function setup(provider, available = false) {
   const page = fakePage();
+  globalThis.localRuns = "medsearch";
+  globalThis.builtinModel = "";
+  globalThis.builtin = {available, models: []};
+  globalThis._builtinTimer = null;
+  globalThis.fail = (text) => { globalThis.failed = text; };
   globalThis.MS = {aiProvider: provider};
   globalThis.AI_PROVIDERS = {anthropic: {label: "Anthropic"}, openrouter: {label: "OpenRouter"},
                              local: {label: "Local model"}};
   globalThis._localAsked = 0;
   globalThis.localModel = "";
+  globalThis.aiHasKey = false;
   globalThis.fetch = async () => ({json: async () => ({ok: true, models: []})});
   globalThis.aiProvider = provider;
   return page;
@@ -61,12 +68,12 @@ test("a provider nobody knows is ignored", () => {
   assert.equal(globalThis.aiProvider, "anthropic");
 });
 
-test("the AI panel says whose key it needs", () => {
+test("before AI is set up, the AI panel names every choice", () => {
   const {els} = setup("anthropic");
   fns.renderAiProvider();
-  assert.match(els.aiKeyHint.textContent, /Anthropic/);
-  fns.setAiProvider("openrouter");
-  assert.match(els.aiKeyHint.textContent, /OpenRouter/);
+  assert.match(els.aiKeyHint.textContent, /free local model.*Anthropic or OpenRouter/);
+  fns.setAiProvider("local");
+  assert.match(els.aiKeyHint.textContent, /local model/);
 });
 
 test("leaving Settings without saving puts the old provider back", () => {
@@ -103,6 +110,51 @@ test("picking Local shows the server and the model, and no key", () => {
   assert.match(els.aiKeyHint.textContent, /local model/);
 });
 
+test("without a built-in runner, Local shows only the server", () => {
+  const {els} = setup("local", false);
+  fns.renderAiProvider();
+  assert.equal(els.localRunsField.hidden, true);
+  assert.equal(els.builtinField.hidden, true);
+  assert.equal(els.localAiField.hidden, false);
+});
+
+test("with one, Local offers In MedSearch first, and Ollama on request", () => {
+  const {els} = setup("local", true);
+  fns.renderAiProvider();
+  assert.equal(els.localRunsField.hidden, false);
+  assert.equal(els.builtinField.hidden, false);
+  assert.equal(els.localAiField.hidden, true);
+  fns.setLocalRuns("server");
+  assert.equal(els.builtinField.hidden, true);
+  assert.equal(els.localAiField.hidden, false);
+});
+
+const MODELS = {available: true, recommended: "b", models: [
+  {id: "a", name: "A<", size: 2.5e9, ram: 8, downloaded: true, download: null},
+  {id: "b", name: "B", size: 5e9, ram: 16, downloaded: false, download: {state: "downloading", done: 3e9, total: 5e9}},
+  {id: "c", name: "C", size: 9e9, ram: 32, downloaded: false, download: {state: "error", done: 1, total: 9e9, error: "It <stopped>"}}]};
+
+test("the models show their size, progress and problems, and a downloaded one is picked", async () => {
+  const {els} = setup("local", true);
+  els.settingsOverlay = {hidden: true};
+  globalThis.fetch = async () => ({json: async () => MODELS});
+  await fns.loadBuiltin();
+  const html = els.builtinList.innerHTML;
+  assert.match(html, /A&lt;/);
+  assert.match(html, /2\.5 GB · for 8 GB computers/);
+  assert.match(html, /value="60"/);
+  assert.match(html, /It &lt;stopped&gt;/);
+  assert.match(html, />Go on</);
+  assert.equal(globalThis.builtinModel, "a");
+});
+
+test("a download that is refused says why", async () => {
+  setup("local", true).els.settingsOverlay = {hidden: true};
+  globalThis.fetch = async () => ({json: async () => ({ok: false, message: "No room", ...MODELS})});
+  await fns.loadBuiltin("download", "c");
+  assert.equal(globalThis.failed, "No room");
+});
+
 async function listed(answer, saved) {
   const {els} = setup("local");
   globalThis.localModel = saved;
@@ -112,10 +164,9 @@ async function listed(answer, saved) {
   return els;
 }
 
-test("the models are listed, and the online ones say so", async () => {
-  const els = await listed({ok: true, models: [{name: "a<b", online: false}, {name: "c", online: true}]}, "c");
+test("the models are listed", async () => {
+  const els = await listed({ok: true, models: [{name: "a<b"}, {name: "c"}]}, "c");
   assert.match(els.set_local_model.innerHTML, /a&lt;b/);
-  assert.match(els.set_local_model.innerHTML, /c \(online\)/);
   assert.equal(els.set_local_model.value, "c");
 });
 

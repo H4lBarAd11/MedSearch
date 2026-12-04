@@ -27,10 +27,10 @@ const ONBOARD_CONTENT = {
         ],
       },
       {
-        title: '<svg class=\"ico\" aria-hidden=\"true\"><use href=\"#i-sparkle\"/></svg> Useful features',
+        title: '<svg class=\"ico\" aria-hidden=\"true\"><use href=\"#i-brain\"/></svg> Useful features',
         steps: [
           '<strong><svg class=\"ico\" aria-hidden=\"true\"><use href=\"#i-star\"/></svg> Save</strong> a search to re-run it later with one {click}.',
-          '<strong><svg class=\"ico\" aria-hidden=\"true\"><use href=\"#i-sparkle\"/></svg> Explain</strong> any article for a plain-language breakdown.',
+          '<strong><svg class=\"ico\" aria-hidden=\"true\"><use href=\"#i-brain\"/></svg> Explain</strong> any article for a plain-language breakdown.',
           '<strong><svg class=\"ico\" aria-hidden=\"true\"><use href=\"#i-cite\"/></svg> Citations</strong> shows what a paper cites and what cites it.',
           '<strong>Institutional access:</strong> add your university\'s library proxy in Settings, and paywalled papers your institution subscribes to open through your library login. Pick it under <strong>Options</strong> in the bottom bar.',
         ],
@@ -64,10 +64,10 @@ const ONBOARD_CONTENT = {
         ],
       },
       {
-        title: '<svg class=\"ico\" aria-hidden=\"true\"><use href=\"#i-sparkle\"/></svg> Funzioni utili',
+        title: '<svg class=\"ico\" aria-hidden=\"true\"><use href=\"#i-brain\"/></svg> Funzioni utili',
         steps: [
           '<strong><svg class=\"ico\" aria-hidden=\"true\"><use href=\"#i-star\"/></svg> Save</strong> salva una ricerca per rieseguirla con un {click}.',
-          '<strong><svg class=\"ico\" aria-hidden=\"true\"><use href=\"#i-sparkle\"/></svg> Explain</strong> spiega qualsiasi articolo in linguaggio semplice.',
+          '<strong><svg class=\"ico\" aria-hidden=\"true\"><use href=\"#i-brain\"/></svg> Explain</strong> spiega qualsiasi articolo in linguaggio semplice.',
           '<strong><svg class=\"ico\" aria-hidden=\"true\"><use href=\"#i-cite\"/></svg> Citations</strong> mostra cosa cita un articolo e da chi è citato.',
           '<strong>Accesso istituzionale:</strong> aggiungi il proxy della biblioteca universitaria nelle Impostazioni e gli articoli a pagamento a cui la tua istituzione è abbonata si apriranno con le tue credenziali. Selezionalo in <strong>Options</strong> nella barra in basso.',
         ],
@@ -1219,7 +1219,7 @@ function scaffoldResults() {
         <span id="searchProgress" class="search-progress"></span>
       </div>
       <div class="action-row">
-        <button class="action-btn primary ai-synthesis-btn" onclick="openSynthesis()" style="${aiEnabled ? '' : 'display:none'}">${ico('sparkle')} AI Synthesis</button>
+        <button class="action-btn primary ai-synthesis-btn" onclick="openSynthesis()" style="${aiEnabled ? '' : 'display:none'}">${ico('brain')} AI Synthesis</button>
         <button class="action-btn" onclick="saveCurrentSearch()">${ico('star')} Save</button>
         <button class="action-btn" onclick="openExport()">${ico('download')} Export</button>
       </div>
@@ -1470,7 +1470,7 @@ function patchOneliner(idx, text) {
     }
   }
   slot.title = AI_SUMMARY_NOTE;
-  slot.innerHTML = `${ico('sparkle')} AI summary: ${escHtml(text)}`;
+  slot.innerHTML = `${ico('brain')} AI summary: ${escHtml(text)}`;
   slot.style.animation = 'fadeInUp 0.25s ease';
 }
 
@@ -1691,7 +1691,7 @@ function makeCard(a) {
   const citeBtn = a.doi
     ? `<button class="link-btn cite-btn" onclick="openCitations(${a._idx})">${ico('cite')} Citations</button>`
     : '';
-  const explainBtn = `<button class="link-btn explain-btn${a.doi ? '' : ' push-right'}" onclick="openExplain(${a._idx})">${ico('sparkle')} Explain</button>`;
+  const explainBtn = `<button class="link-btn explain-btn${a.doi ? '' : ' push-right'}" onclick="openExplain(${a._idx})">${ico('brain')} Explain</button>`;
   const zoteroBtn = `<button class="link-btn zotero-btn" onclick="sendSingleToZotero(${a._idx}, event)" title="Save to Zotero">${ico('download')} Zotero</button>`;
 
   const typeTags = (a.pub_types || [])
@@ -1700,7 +1700,7 @@ function makeCard(a) {
   const retraction = retractionNote(a.retraction);
   const abstract = a.abstract || '';
   const oneliner = a.oneliner
-    ? `<div class="ai-oneliner" title="${AI_SUMMARY_NOTE}">${ico('sparkle')} AI summary: ${escHtml(a.oneliner)}</div>` : '';
+    ? `<div class="ai-oneliner" title="${AI_SUMMARY_NOTE}">${ico('brain')} AI summary: ${escHtml(a.oneliner)}</div>` : '';
 
   card.innerHTML = `
     ${retraction}
@@ -1799,6 +1799,9 @@ const AI_PROVIDERS = {
   local:      {label: 'Local model'},
 };
 let localModel = '';       // kept listed while its server is off
+let localRuns = 'medsearch';
+let builtinModel = '';
+let builtin = {available: !!MS.builtinAvailable, models: []};
 let aiProvider = AI_PROVIDERS[MS.aiProvider] ? MS.aiProvider : 'anthropic';
 
 function renderAiProvider() {
@@ -1808,7 +1811,6 @@ function renderAiProvider() {
     b.setAttribute('aria-checked', on ? 'true' : 'false');
     b.setAttribute('role', 'radio');
   });
-  const label = AI_PROVIDERS[aiProvider].label;
   const anth = document.getElementById('anthropicKeyField');
   const orr  = document.getElementById('openrouterKeyField');
   const mod  = document.getElementById('openrouterModelField');
@@ -1816,18 +1818,28 @@ function renderAiProvider() {
   if (orr)  orr.hidden  = aiProvider !== 'openrouter';
   if (mod)  mod.hidden  = aiProvider !== 'openrouter';
   const local = aiProvider === 'local';
-  for (const id of ['localAiField', 'localModelField']) {
+  const inside = local && builtin.available && localRuns === 'medsearch';
+  const show = {localRunsField: local && builtin.available, builtinField: inside,
+                localAiField: local && !inside, localModelField: local && !inside};
+  for (const [id, on] of Object.entries(show)) {
     const el = document.getElementById(id);
-    if (el) el.hidden = !local;
+    if (el) el.hidden = !on;
   }
+  document.querySelectorAll('#localRunsToggle .sort-opt').forEach(b => {
+    const on = b.dataset.runs === localRuns;
+    b.classList.toggle('active', on);
+    b.setAttribute('aria-checked', on ? 'true' : 'false');
+    b.setAttribute('role', 'radio');
+  });
   const small = document.querySelector('#aiSwitchText small');
-  if (small) small.textContent = `Summaries, synthesis, Explain and the assistant, through ${local ? 'your local model' : `your ${label} key`}`;
+  if (small) small.textContent = 'Summaries, synthesis, Explain and the assistant'
+    + (aiHasKey ? `, through ${local ? 'your local model' : `your ${AI_PROVIDERS[aiProvider].label} key`}` : '');
   const hint = document.getElementById('aiKeyHint');
   if (hint) hint.textContent = _aiNeeds();
 }
 function _aiNeeds() {
   return aiProvider === 'local' ? 'Needs a local model: pick one in Settings.'
-                                : `Needs an ${AI_PROVIDERS[aiProvider].label} API key: add one in Settings.`;
+                                : 'AI isn’t set up yet. In Settings, pick a free local model, or add an Anthropic or OpenRouter API key.';
 }
 
 // The saved model stays listed while the server is off, so Save doesn't lose it.
@@ -1851,7 +1863,7 @@ async function loadLocalModels() {
   }
   if (asked !== _localAsked) return;
   const models = res.ok ? res.models : [];
-  const options = models.map(m => [m.name, m.online ? `${m.name} (online)` : m.name]);
+  const options = models.map(m => [m.name, m.name]);
   if (chosen && !models.some(m => m.name === chosen))
     options.unshift([chosen, res.ok ? `${chosen} (not on this server)` : chosen]);
   sel.innerHTML = options.length
@@ -1859,13 +1871,84 @@ async function loadLocalModels() {
     : '<option value="">No model</option>';
   if (chosen) sel.value = chosen;
   state.textContent = !res.ok ? res.message
-    : models.length ? '' : 'The server is on, but has no model yet. Download one in its app.';
+    : models.length ? '' : 'The server is on, but has no downloaded model yet. Download one in its app.';
 }
 function setAiProvider(value) {
   if (!AI_PROVIDERS[value]) return;
   aiProvider = value;
   renderAiProvider();
-  if (value === 'local') loadLocalModels();
+  if (value === 'local') _loadLocal();
+}
+function setLocalRuns(value) {
+  localRuns = value === 'server' ? 'server' : 'medsearch';
+  renderAiProvider();
+  _loadLocal();
+}
+function _loadLocal() {
+  if (builtin.available && localRuns === 'medsearch') loadBuiltin(); else loadLocalModels();
+}
+
+// The models MedSearch runs itself: downloaded here, with progress while the panel is open.
+function _gb(n) { return (n / 1e9).toFixed(1) + ' GB'; }
+let _builtinTimer = null;
+async function loadBuiltin(action, id) {
+  let res;
+  try {
+    res = await (await fetch(action ? `/ai/builtin/${action}` : '/ai/builtin', action ? {
+      method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({id})} : {})).json();
+  } catch (e) {
+    fail('MedSearch did not answer.', "Couldn't reach the model");
+    return;
+  }
+  if (res.ok === false) fail(res.message, "Couldn't download the model");
+  if (!res.models) return;
+  builtin = res;
+  const have = res.models.filter(m => m.downloaded).map(m => m.id);
+  if (!have.includes(builtinModel)) builtinModel = have.includes(res.recommended) ? res.recommended : (have[0] || '');
+  renderBuiltin();
+  clearTimeout(_builtinTimer);
+  const busy = res.models.some(m => m.download && ['downloading', 'checking'].includes(m.download.state));
+  const open = !document.getElementById('settingsOverlay').hidden;
+  if (busy && open) _builtinTimer = setTimeout(() => loadBuiltin(), 1000);
+}
+function renderBuiltin() {
+  const wrap = document.getElementById('builtinList');
+  if (!wrap) return;
+  wrap.innerHTML = builtin.models.map(m => {
+    const d = m.download || {};
+    const id = escHtml(m.id);
+    let right;
+    if (m.downloaded) {
+      right = `<span class="proxy-status set">✓ downloaded</span>
+        <button class="proxy-edit" type="button" onclick="deleteBuiltin('${id}')">Delete</button>`;
+    } else if (d.state === 'downloading') {
+      const pct = d.total ? Math.floor(100 * d.done / d.total) : 0;
+      right = `<progress max="100" value="${pct}" aria-label="Downloading ${escHtml(m.name)}"></progress>
+        <span class="proxy-status">${pct}%</span>
+        <button class="proxy-edit" type="button" onclick="loadBuiltin('stop', '${id}')">Stop</button>`;
+    } else if (d.state === 'checking') {
+      right = `<span class="proxy-status unset">checking…</span>`;
+    } else {
+      right = `<button class="proxy-edit" type="button" onclick="loadBuiltin('download', '${id}')">${d.done ? 'Go on' : 'Download'}</button>`;
+    }
+    const fits = m.id === builtin.recommended ? ' · best for this computer' : '';
+    return `<div class="proxy-row builtin-row">
+      <input type="radio" name="builtinPick" class="proxy-active" ${m.id === builtinModel ? 'checked' : ''}
+             ${m.downloaded ? '' : 'disabled'} onchange="builtinModel = '${id}'"
+             title="${m.downloaded ? 'Use this model' : 'Download it first'}">
+      <span class="proxy-name">${escHtml(m.name)}</span>
+      <span class="builtin-meta">${_gb(m.size)} · for ${m.ram} GB computers${fits}</span>
+      ${right}
+      ${d.state === 'error' ? `<div class="settings-hint">${escHtml(d.error)}</div>` : ''}
+    </div>`;
+  }).join('');
+}
+async function deleteBuiltin(id) {
+  const m = builtin.models.find(x => x.id === id);
+  const yes = await ask({title: `Delete ${m.name}?`,
+    text: `It frees ${_gb(m.size)}. To use it again, it has to be downloaded again.`,
+    okLabel: 'Delete', danger: true});
+  if (yes) loadBuiltin('delete', id);
 }
 renderAiProvider();
 
@@ -1874,8 +1957,7 @@ function setAI(on) {
   if (on && !aiHasKey && !aiEnabled) {
     const sw = document.getElementById('aiSwitch');
     if (sw) sw.checked = false;
-    fail(aiProvider === 'local' ? 'Pick a local model in Settings to use AI features.'
-      : `Add your ${AI_PROVIDERS[aiProvider].label} API key in Settings to use AI features.`);
+    fail(_aiNeeds());
     closePanels(true);
     openSettings();
     return;
@@ -2001,7 +2083,7 @@ function renderAssistantMessages() {
   const box = document.getElementById('assistantMessages');
   if (!assistantHistory.length) {
     box.innerHTML = `<div class="assistant-empty">
-      <span class="big">${ico('sparkle')}</span>
+      <span class="big">${ico('assistant')}</span>
       Ask me about your current search results, or any clinical question.
       I'll ground answers in the papers you've found and cite them by number.
     </div>`;
@@ -2075,7 +2157,7 @@ function sendAssistantMessage() {
   const typing = document.createElement('div');
   typing.className = 'msg-typing';
   typing.id = 'assistantTyping';
-  typing.innerHTML = `${ico('sparkle')} thinking…`;
+  typing.innerHTML = `${ico('assistant')} thinking…`;
   box.appendChild(typing);
   box.scrollTop = box.scrollHeight;
 
@@ -2778,10 +2860,13 @@ async function openSettings() {
     if (mainModel) mainModel.value = s.openrouter_model_main || '';
     if (fastModel) fastModel.value = s.openrouter_model_fast || '';
     localModel = s.local_ai_model || '';
+    localRuns = s.local_ai_runs === 'server' ? 'server' : 'medsearch';
+    builtinModel = s.local_builtin_model || '';
+    renderAiProvider();
     document.getElementById('set_local_url').value = s.local_ai_url || '';
     document.getElementById('set_local_model').innerHTML =
       localModel ? `<option value="${escHtml(localModel)}">${escHtml(localModel)}</option>` : '';
-    if (aiProvider === 'local') loadLocalModels();
+    if (aiProvider === 'local') _loadLocal();
   } catch(e) {}
   renderProxyRows();
   resourceDraft = {on: [...(libraryResources.on || [])],
@@ -2996,6 +3081,8 @@ async function saveSettings() {
   if (orMain && orMain.value.trim()) payload.openrouter_model_main = orMain.value.trim();
   if (orFast && orFast.value.trim()) payload.openrouter_model_fast = orFast.value.trim();
   if (aiProvider === 'local') {
+    payload.local_ai_runs = localRuns;
+    if (builtinModel) payload.local_builtin_model = builtinModel;
     payload.local_ai_url = document.getElementById('set_local_url').value.trim();
     payload.local_ai_model = document.getElementById('set_local_model').value || localModel;
   }
