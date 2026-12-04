@@ -117,7 +117,9 @@ For macOS 12 Monterey or later, on Intel or Apple silicon. Nothing else is neede
 app carries its own Python.
 
 1. Download **`MedSearch-<version>-mac.dmg`** from the
-   [latest release](https://github.com/H4lBarAd11/MedSearch/releases/latest).
+   [latest release](https://github.com/H4lBarAd11/MedSearch/releases/latest). On macOS 26
+   or later with Apple silicon, download **`MedSearch-<version>-mac26.dmg`** instead: the
+   same MedSearch, made for macOS 26 and drawn by macOS itself.
 2. Open it and drag **MedSearch** onto **Applications**.
 3. Open MedSearch from Applications.
 
@@ -131,6 +133,11 @@ signed with a paid Apple certificate. Once, and only for this download:
 On macOS 15 and later, MedSearch may also ask to *find devices on local networks*. Either
 answer works: searching, the PDF reader and the AI never need it. Allow it only if you open
 articles from an address on a hospital or university intranet.
+
+On macOS 26 with Apple silicon, the other MedSearch offers to move to the one made for
+macOS 26, once (and from *Settings ▸ Move to the new MedSearch* at any time). Moving keeps
+your settings, history, saved searches, API keys and remembered library sign-ins; exports
+saved in MedSearch go to a *MedSearch exports* folder in Downloads.
 
 ## Install (Windows)
 
@@ -153,13 +160,15 @@ the first time.
 
 ## On your iPhone or iPad (build it yourself)
 
-MedSearch also runs on iPhone and iPad, with the same engine and the system's own Liquid
-Glass bars, but it is not on the App Store. You build it on your Mac, signed with your own
-Apple ID: a free one is enough.
+MedSearch also runs on iPhone and iPad, with the same engine, but it is not on the App
+Store. You build it on your Mac, signed with your own Apple ID: a free one is enough. On
+iOS and iPadOS 26 and later it is the app made for them, as on the Mac; before 26, the
+earlier app with the system's own bars.
 
 You need a Mac with **Xcode** (free, from the App Store, opened once), **Python 3.12 or
 newer** ([python.org](https://www.python.org/downloads/macos/); the app is tested with
-3.14), and your iPhone or iPad with a cable.
+3.14), and your iPhone or iPad with a cable. For iOS 26 and later, Xcode 26 or later and
+**XcodeGen** too: with [Homebrew](https://brew.sh), `brew install xcodegen`.
 
 1. In Xcode › Settings › Accounts, press **+** and add your Apple ID.
 2. On the iPhone, turn on Settings › Privacy & Security › **Developer Mode** (it restarts).
@@ -195,7 +204,7 @@ day, and *Settings ▸ Check for updates* asks at any time. The prompt shows wha
 version changes, from [`CHANGELOG.md`](CHANGELOG.md).
 
 A new version is released by raising `VERSION`, with its lines added to `CHANGELOG.md`, and
-pushing: GitHub then tests both installers, installs and starts each, and publishes them
+pushing: GitHub then tests the installers, installs and starts each, and publishes them
 as a release.
 
 ## Run from source
@@ -213,7 +222,8 @@ code. While the installed MedSearch is open, a start from source hands over to i
 exits, so quit that one first.
 
 The installers are built with `packaging/build-mac.sh` and `packaging/build-windows.ps1`
-(PyInstaller, and Inno Setup on Windows).
+(PyInstaller, and Inno Setup on Windows), and the app made for macOS 26 with
+`native/build.sh --app` (Xcode 26 and XcodeGen).
 
 ---
 
@@ -381,8 +391,9 @@ MedSearch/
 ├── signins.py                library sign-ins, remembered and filled in
 ├── article_windows.py        article windows' new tabs and downloads
 ├── secitem.py                the Keychain items that iCloud Keychain syncs (iOS, and a signed Mac build)
-├── ios/                      the iPhone and iPad app: the native shell around the same engine,
-│                             and build-for-my-iphone.sh, which builds it signed as yours
+├── native/                   the app made for macOS 26 and iOS 26 (SwiftUI) around the same engine
+├── ios/                      the earlier iPhone and iPad app, and build-for-my-iphone.sh,
+│                             which builds either one signed as yours
 ├── templates/index.html      the page
 ├── static/css, static/js     its style and behaviour
 ├── static/fonts, vendor/     DM Sans (OFL) and PDF.js, bundled so it works offline
@@ -391,7 +402,7 @@ MedSearch/
 ├── render_icon.py            draws the app icon's artwork (icon.icns and icon.ico)
 ├── render_menubar_icon.py    draws the menu bar glyph's variants (menubar_icon.png)
 ├── packaging/                the installers: build spec, build scripts, Windows Setup
-├── .github/workflows/        builds, checks and publishes both installers
+├── .github/workflows/        builds, checks and publishes the installers
 ├── CHANGELOG.md              what each version changed (shown in the update prompt)
 └── VERSION                   what the update check compares
 ```

@@ -4,8 +4,11 @@ The newest version first. MedSearch shows the entry for a new version in the
 update prompt, so this file is what a user reads before choosing to update:
 one line per change, in plain words, no internals.
 
-## 2.8
+## 3.0
 
+- On a Mac with Apple silicon and macOS 26 or later, MedSearch comes as an app made for macOS 26: the same searches, sources and AI, drawn by macOS itself. MedSearch offers to move to it once; Later puts it off for a day, and Settings has Move to the new MedSearch. Moving keeps your settings, history, saved searches, API keys and remembered library sign-ins, and macOS may ask once to let the new app read the sign-ins. Exports saved in MedSearch go to a "MedSearch exports" folder in Downloads.
+- Intel Macs, Macs before macOS 26 and Windows keep MedSearch as it was, with the changes below.
+- On iPhone and iPad with iOS 26 or later, the app you build yourself is the one made for iOS 26.
 - The AI can use a free model on your own computer, with no key and no other app: pick Local under AI provider in Settings, then download a model there. MedSearch runs it only while you use AI, and never online. Ollama and LM Studio work too. The monthly limit doesn't apply to local models.
 - With a local model, Explain and the assistant read the whole paper when it's free on PubMed Central, not just the abstract.
 - Everything the AI writes now says so, and reminds you to check it against the papers: on screen, in the setup guide and in exported files.
