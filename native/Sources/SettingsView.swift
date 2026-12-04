@@ -146,7 +146,11 @@ struct SettingsView: View {
         Section {
             ForEach(builtin?["models"].list ?? [], id: \.self) { m in builtinRow(m) }
         } header: { Text("Model") } footer: {
+            #if os(iOS)
+            hint("MedSearch downloads the model once, from its makers (Qwen), and runs it only while you use AI. It runs inside MedSearch and never goes online, so nothing you give it leaves this \(device). Keep MedSearch open while it writes or downloads: iOS pauses apps in the background. Answers are slower than the paid ones, and a small model makes more mistakes.")
+            #else
             hint("MedSearch downloads the model once, from its makers (Qwen), and runs it only while you use AI. It runs with no network, so nothing you give it leaves this computer. Answers are slower than the paid ones, and a small model makes more mistakes.")
+            #endif
         }
         .task(id: downloading) {
             while downloading, !Task.isCancelled {
@@ -169,6 +173,10 @@ struct SettingsView: View {
 
     private func gb(_ n: Double) -> String { String(format: "%.1f GB", n / 1e9) }
 
+    #if os(iOS)
+    private var device: String { UIDevice.current.userInterfaceIdiom == .pad ? "iPad" : "iPhone" }
+    #endif
+
     @ViewBuilder private func builtinRow(_ m: JSONValue) -> some View {
         let id = m["id"].string ?? "", have = m["downloaded"].bool, d = m["download"]
         HStack(spacing: 10) {
@@ -179,8 +187,14 @@ struct SettingsView: View {
             .buttonStyle(.plain).disabled(!have).accessibilityLabel(have ? "Use this model" : "Download it first")
             VStack(alignment: .leading, spacing: 2) {
                 Text(m["name"].string ?? "").bold()
+                #if os(iOS)
+                // What an app may use on iOS isn't the device's memory: the engine judges it.
+                Text(gb(m["size"].double ?? 0) + (id == builtin?["recommended"].string ? " · best for this \(device)" : ""))
+                    .font(.footnote).foregroundStyle(Color.soft)
+                #else
                 Text("\(gb(m["size"].double ?? 0)) · for \(m["ram"].int ?? 0) GB computers" + (id == builtin?["recommended"].string ? " · best for this computer" : ""))
                     .font(.footnote).foregroundStyle(Color.soft)
+                #endif
                 if d["state"].string == "error", let e = d["error"].string { Text(e).font(.footnote).foregroundStyle(Color.caramel) }
             }
             Spacer()

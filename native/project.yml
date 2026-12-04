@@ -27,7 +27,8 @@ targets:
     platform: iOS
     sources: [Sources, Support/Icons.xcassets]
     settings: {base: {PRODUCT_NAME: MedSearch, PRODUCT_BUNDLE_IDENTIFIER: com.halbarad.medsearch, TARGETED_DEVICE_FAMILY: "1,2", CODE_SIGN_STYLE: Automatic, ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon}}
-    dependencies: [{framework: Support/ios/Python.xcframework, embed: true}]
+    # MedSearchLLM: the built-in model, loaded by Python (llm_inapp.py) only when used.
+    dependencies: [{framework: Support/ios/Python.xcframework, embed: true}, {framework: Support/ios/MedSearchLLM.framework, embed: true, link: false}]
     info:
       path: build-info/ios.plist
       properties: {CFBundleDisplayName: "$(PRODUCT_NAME)", CFBundleShortVersionString: "$(MARKETING_VERSION)", CFBundleVersion: "$(CURRENT_PROJECT_VERSION)", MedSearchDataHome: "$(MEDSEARCH_DATA_HOME)", NSAppTransportSecurity: {NSAllowsLocalNetworking: true, NSAllowsArbitraryLoadsInWebContent: true}, NSLocalNetworkUsageDescription: "MedSearch connects to the AI model on your own computer, if you choose one in Settings.", UILaunchScreen: {}, UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]}

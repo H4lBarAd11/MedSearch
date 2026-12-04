@@ -3,7 +3,7 @@
 # YOUR iPhone or iPad. Copyright 2026 Riccardo Nevoso. Apache License 2.0.
 #
 # On iOS and iPadOS 26 and later it is the app made for them (native/), which
-# also needs XcodeGen (brew install xcodegen); before 26, the web-page app.
+# also needs XcodeGen and CMake (brew install xcodegen cmake); before 26, the web-page app.
 #
 # Needs a Mac with Xcode (free, from the App Store), your Apple ID added once
 # under Xcode › Settings › Accounts, and the iPhone plugged in (or on the same
@@ -156,8 +156,8 @@ NATIVE=0; [ "${OS%%.*}" -ge 26 ] 2>/dev/null && NATIVE=1
 if [ "$NATIVE" = 1 ]; then
   # ── The app made for iOS 26 ──
   step "Building and signing (a few minutes the first time)"
-  command -v xcodegen >/dev/null || fail "XcodeGen is needed for iOS 26: install Homebrew (https://brew.sh), then run
-  brew install xcodegen   and run this again."
+  command -v xcodegen >/dev/null && command -v cmake >/dev/null || fail "XcodeGen and CMake are needed for iOS 26: install Homebrew (https://brew.sh), then run
+  brew install xcodegen cmake   and run this again."
   SDK="$(xcodebuild -showsdks 2>/dev/null | grep -oE 'iphoneos[0-9]+' | sed 's/iphoneos//' | sort -n | tail -1)"
   [ "${SDK:-0}" -ge 26 ] || fail "This iPhone runs iOS $OS: it needs Xcode 26 or later. Update Xcode from the App Store."
   NB="$HOME/Library/Caches/medsearch-native-iphone"

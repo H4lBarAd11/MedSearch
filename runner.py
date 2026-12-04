@@ -20,6 +20,8 @@ import time
 import urllib.request
 from pathlib import Path
 
+import llm_inapp
+
 MODELS = [
     {"id": "qwen3-4b", "name": "Qwen3 4B", "ram": 8, "repo": "Qwen/Qwen3-4B-GGUF",
      "revision": "bc640142c66e1fdd12af0bd68f40445458f3869b", "file": "Qwen3-4B-Q4_K_M.gguf",
@@ -36,6 +38,8 @@ _BY_ID = {m["id"]: m for m in MODELS}
 IDLE = 300                  # seconds unused before the model leaves memory
 _START_TIMEOUT = 180
 _WINDOWS = sys.platform == "win32"
+_IOS = sys.platform == "ios"
+_IOS_ROOM = 1_500_000_000   # bytes beside the model file: its working memory, and MedSearch's
 _BINARY_NAME = "llama-server.exe" if _WINDOWS else "llama-server"
 
 # Everything may run as usual except reaching another computer.
@@ -75,6 +79,8 @@ def binary():
 
 
 def available():
+    if _IOS:
+        return llm_inapp.available()
     return sys.platform in ("darwin", "win32", "linux") and binary() is not None
 
 
@@ -97,10 +103,20 @@ def memory_gb():
 
 
 def recommended():
-    """The largest model this computer has the memory for."""
-    ram = memory_gb()
-    fits = [m for m in MODELS if m["ram"] <= ram]
+    """The largest model this computer has the memory for. iOS says what this app may use, which is less."""
+    left = llm_inapp.memory_left() if _IOS else None
+    if left:
+        fits = [m for m in MODELS if m["size"] + _IOS_ROOM <= left]
+    else:
+        fits = [m for m in MODELS if m["ram"] <= memory_gb()]
     return (fits[-1] if fits else MODELS[0])["id"]
+
+
+def _context_size(model_id):
+    if _IOS:
+        left = llm_inapp.memory_left()
+        return 16384 if left and left - _BY_ID[model_id]["size"] >= 2 * _IOS_ROOM else 8192
+    return 16384 if memory_gb() >= 12 else 8192
 
 
 def path_of(model_id):
@@ -255,6 +271,8 @@ def ensure(model_id):
         if _proc and _proc.poll() is None and _model == model_id:
             return _base
         stop()
+        if _IOS:
+            return _start_inapp(model_id)
         exe = binary()
         if not exe:
             raise RuntimeError("This copy of MedSearch has no built-in model runner. "
@@ -262,7 +280,7 @@ def ensure(model_id):
         with socket.socket() as s:
             s.bind(("127.0.0.1", 0))
             port = s.getsockname()[1]
-        key, ctx = secrets.token_hex(24), 16384 if memory_gb() >= 12 else 8192
+        key, ctx = secrets.token_hex(24), _context_size(model_id)
         args = [str(exe), "-m", str(path_of(model_id)), "--host", "127.0.0.1", "--port", str(port),
                 "--offline", "--no-webui", "--jinja", "--reasoning-budget", "0",
                 "-c", str(ctx), "-np", "1", "-fa", "on", "--no-mmproj"]
@@ -293,6 +311,18 @@ def ensure(model_id):
             time.sleep(0.5)
         stop()
         raise RuntimeError("The model took too long to start. Try again, or pick a smaller one in Settings.")
+
+
+def _start_inapp(model_id):
+    """iOS starts no programs: the model runs inside MedSearch, behind the same kind of address."""
+    global _proc, _base, _key, _model, _ctx
+    key, ctx = secrets.token_hex(24), _context_size(model_id)
+    try:
+        _proc = llm_inapp.Server(path_of(model_id), ctx, key, model_id)
+    except RuntimeError as e:
+        raise RuntimeError(f"The model couldn't start. {e} Pick a smaller one in Settings.") from None
+    _base, _key, _model, _ctx = f"http://127.0.0.1:{_proc.port}", key, model_id, ctx
+    return _base
 
 
 @contextlib.contextmanager

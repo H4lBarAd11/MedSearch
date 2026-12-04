@@ -26,7 +26,7 @@ echo '{"info":{"author":"xcode","version":1}}' > "$ICONS/Contents.json"
 cp "$ROOT/ios/icons/medsearch-1024.png" "$ICONS/AppIcon.appiconset/"
 echo '{"images":[{"filename":"medsearch-1024.png","idiom":"universal","platform":"ios","size":"1024x1024"}],"info":{"author":"xcode","version":1}}' \
   > "$ICONS/AppIcon.appiconset/Contents.json"
-cp "$ROOT"/{app,runner,secrets_store,secitem,signins,article_windows,wincred}.py "$ROOT/VERSION" "$ROOT/native/engine/native_engine.py" "$B/Support/app/"
+cp "$ROOT"/{app,runner,llm_inapp,secrets_store,secitem,signins,article_windows,wincred}.py "$ROOT/VERSION" "$ROOT/native/engine/native_engine.py" "$B/Support/app/"
 cp -R "$ROOT/static" "$ROOT/templates" "$B/Support/app/"
 # The model runner, Mac only: packaging/build-llama.sh makes it.
 rm -rf "$B/Support/llama"; mkdir -p "$B/Support/llama"
@@ -52,8 +52,12 @@ case "${1:-}" in
       tar xzf "$B/ios.tar.gz" -C "$B/Support/ios"
     fi
     [ -d "$B/Support/ios/packages/rubicon" ] || { rm -rf "$B/Support/ios/packages"; "$PY" -m pip install -q --target "$B/Support/ios/packages" --only-binary=:all: \
-      --python-version 3.14 --platform ios_13_0_arm64_iphoneos "flask>=3.0" certifi rubicon-objc; } ;;
-  *) mkdir -p "$B/Support/ios/Python.xcframework" ;;
+      --python-version 3.14 --platform ios_13_0_arm64_iphoneos "flask>=3.0" certifi rubicon-objc; }
+    # The built-in model: iOS starts no programs, so it runs inside the app.
+    command -v cmake >/dev/null || { echo "cmake is needed: brew install cmake"; exit 1; }
+    "$ROOT/native/llm/build.sh" ios "$B/llm" >/dev/null
+    rm -rf "$B/Support/ios/MedSearchLLM.framework"; cp -R "$B/llm/MedSearchLLM.framework" "$B/Support/ios/" ;;
+  *) mkdir -p "$B/Support/ios/Python.xcframework" "$B/Support/ios/MedSearchLLM.framework" ;;
 esac
 cd "$B"; xcodegen generate --quiet
 TRIAL=(PRODUCT_NAME="MedSearch Trial" MEDSEARCH_DATA_HOME=MedSearchNativeTrial)

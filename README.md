@@ -167,8 +167,8 @@ earlier app with the system's own bars.
 
 You need a Mac with **Xcode** (free, from the App Store, opened once), **Python 3.12 or
 newer** ([python.org](https://www.python.org/downloads/macos/); the app is tested with
-3.14), and your iPhone or iPad with a cable. For iOS 26 and later, Xcode 26 or later and
-**XcodeGen** too: with [Homebrew](https://brew.sh), `brew install xcodegen`.
+3.14), and your iPhone or iPad with a cable. For iOS 26 and later, Xcode 26 or later, and
+**XcodeGen** and **CMake** too: with [Homebrew](https://brew.sh), `brew install xcodegen cmake`.
 
 1. In Xcode › Settings › Accounts, press **+** and add your Apple ID.
 2. On the iPhone, turn on Settings › Privacy & Security › **Developer Mode** (it restarts).
