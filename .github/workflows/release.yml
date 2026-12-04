@@ -161,7 +161,7 @@ jobs:
           [ -n "$PID" ] || { echo "MedSearch did not start"; exit 1; }
           # The engine listens on a port of its own choosing.
           for i in $(seq 90); do
-            PORT=$(lsof -a -p "$PID" -iTCP -sTCP:LISTEN -nP -Fn 2>/dev/null | sed -n 's/^n.*://p' | head -1)
+            PORT=$(lsof -a -p "$PID" -iTCP -sTCP:LISTEN -nP -Fn 2>/dev/null | sed -n 's/^n.*://p' | head -1 || true)
             [ -n "$PORT" ] && break; sleep 1
           done
           [ -n "$PORT" ] || { echo "MedSearch's engine did not start within 90 s"; exit 1; }

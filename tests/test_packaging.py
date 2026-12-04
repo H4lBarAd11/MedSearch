@@ -57,11 +57,14 @@ def test_a_part_without_intel_code_or_for_a_newer_macos_fails_the_check(tmp_path
     assert C.main([str(tmp_path / "MedSearch.app"), "--archs", *has, "--min-macos", "99.0"]) == 0
 
 
-def test_the_release_waits_for_both_systems_and_publishes_both_installers():
+def test_the_release_waits_for_every_build_and_publishes_every_installer():
     w = (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
     assert "paths: [VERSION]" in w
-    assert "needs: [mac, windows]" in w
-    assert 'MedSearch-$V-mac.dmg" "dist/MedSearch-$V-Setup.exe" "dist/MedSearch-$V-Setup-arm64.exe"' in w
+    assert "needs: [mac, mac-native, windows]" in w
+    assert 'MedSearch-$V-mac.dmg" "dist/MedSearch-$V-mac26.dmg"' in w
+    assert '"dist/MedSearch-$V-Setup.exe" "dist/MedSearch-$V-Setup-arm64.exe"' in w
+    assert "runs-on: macos-26" in w
+    assert "check_mac_app.py dist/native/MedSearch.app --archs arm64 --min-macos 26.0" in w
     assert "runner: windows-11-arm" in w
     assert "check_mac_app.py dist/MedSearch.app --archs x86_64 arm64 --min-macos 12.0" in w
     assert "MEDSEARCH_TARGET_ARCH: universal2" in w

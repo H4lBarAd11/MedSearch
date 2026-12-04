@@ -56,7 +56,7 @@ def test_nothing_else_is_offered_the_move(client, auth, monkeypatch, kind, capab
                                                    ("24.6.0", "1", False), ("25.0.0", "0", False)])
 def test_macos_26_on_apple_silicon_is_what_can_run_it(monkeypatch, release, arm, capable):
     monkeypatch.setattr(A.sys, "platform", "darwin")
-    monkeypatch.setattr(A.os, "uname", lambda: types.SimpleNamespace(release=release))
+    monkeypatch.setattr(A.os, "uname", lambda: types.SimpleNamespace(release=release), raising=False)
     monkeypatch.setattr(A.subprocess, "run", lambda *a, **k: types.SimpleNamespace(stdout=arm + "\n"))
     assert A._native_capable() is capable
 
