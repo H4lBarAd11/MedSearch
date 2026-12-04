@@ -317,8 +317,15 @@ private struct Dock: View {
         .buttonStyle(ShadedPlain(shape: DockShape()))
         .matchedGeometryEffect(id: panel?.rawValue ?? "home", in: places)
         .accessibilityAddTraits(on ? .isSelected : [])
-        .popover(isPresented: popover(panel), arrowEdge: .top) { content(panel).tint(.sage).notices(model) }
+        .popover(isPresented: popover(panel), arrowEdge: Self.panelEdge) { content(panel).tint(.sage).notices(model) }
     }
+
+    #if os(macOS)
+    private static let panelEdge: Edge? = .top
+    #else
+    /// iPadOS opened them below the bar, off the screen: there the system picks the side with room.
+    private static let panelEdge: Edge? = nil
+    #endif
 
     private func popover(_ p: Panel?) -> Binding<Bool> {
         guard let p, [.options, .history, .guidelines, .ai].contains(p) else { return .constant(false) }
