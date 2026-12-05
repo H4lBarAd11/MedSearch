@@ -325,12 +325,12 @@ computer, or on another one of yours. There is no key and nothing to pay.
 
 1. In Settings, pick **Local**, then **In MedSearch**.
 2. Press **Download** next to a model. MedSearch suggests the one that suits your
-   computer's memory: Qwen3 4B (2.5 GB) for 8 GB, Qwen3 8B (5 GB) for 16 GB, Qwen3 14B
-   (9 GB) for 32 GB. It is downloaded once, from its makers, and checked.
+   computer's memory: Qwen3.5 4B (3 GB) for 8 GB, Qwen3.5 9B (5.7 GB) for 16 GB, Qwen3 14B
+   (9 GB) for 32 GB. It is downloaded once, from Hugging Face, and checked.
 3. Pick it, and save.
 
 MedSearch starts the model only while you use AI, and stops it after five idle minutes,
-which frees its memory (about 7 GB for Qwen3 8B). The model runs with no network: it
+which frees its memory (about 6 GB for Qwen3.5 9B). The model runs with no network: it
 answers only MedSearch, on this computer, and on a Mac it runs in a sandbox that blocks
 the internet.
 

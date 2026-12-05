@@ -19,6 +19,6 @@ PyObjC, each distributed under its own permissive license.
 
 The installers carry llama.cpp's server (https://github.com/ggml-org/llama.cpp),
 Copyright (c) 2023-2026 The ggml authors, under the MIT License; its licence is in
-the app, next to the program. The AI models MedSearch offers to download (Qwen3,
-by the Qwen team) are under the Apache License, Version 2.0, and are downloaded
-from their makers, not carried in MedSearch.
+the app, next to the program. The AI models MedSearch offers to download (Qwen3.5
+and Qwen3, by the Qwen team) are under the Apache License, Version 2.0, and are
+downloaded from Hugging Face, not carried in MedSearch.

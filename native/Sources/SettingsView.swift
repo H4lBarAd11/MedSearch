@@ -147,9 +147,9 @@ struct SettingsView: View {
             ForEach(builtin?["models"].list ?? [], id: \.self) { m in builtinRow(m) }
         } header: { Text("Model") } footer: {
             #if os(iOS)
-            hint("MedSearch downloads the model once, from its makers (Qwen), and runs it only while you use AI. It runs inside MedSearch and never goes online, so nothing you give it leaves this \(device). Keep MedSearch open while it writes or downloads: iOS pauses apps in the background. Answers are slower than the paid ones, and a small model makes more mistakes.")
+            hint("MedSearch downloads the model (Qwen’s, from Hugging Face) once, checks it, and runs it only while you use AI. It runs inside MedSearch and never goes online, so nothing you give it leaves this \(device). Keep MedSearch open while it writes or downloads: iOS pauses apps in the background. Answers are slower than the paid ones, and a small model makes more mistakes.")
             #else
-            hint("MedSearch downloads the model once, from its makers (Qwen), and runs it only while you use AI. It runs with no network, so nothing you give it leaves this computer. Answers are slower than the paid ones, and a small model makes more mistakes.")
+            hint("MedSearch downloads the model (Qwen’s, from Hugging Face) once, checks it, and runs it only while you use AI. It runs with no network, so nothing you give it leaves this computer. Answers are slower than the paid ones, and a small model makes more mistakes.")
             #endif
         }
         .task(id: downloading) {
@@ -189,10 +189,10 @@ struct SettingsView: View {
                 Text(m["name"].string ?? "").bold()
                 #if os(iOS)
                 // What an app may use on iOS isn't the device's memory: the engine judges it.
-                Text(gb(m["size"].double ?? 0) + (id == builtin?["recommended"].string ? " · best for this \(device)" : ""))
+                Text(gb(m["size"].double ?? 0) + (m["retired"].bool ? " · no longer offered" : id == builtin?["recommended"].string ? " · best for this \(device)" : ""))
                     .font(.footnote).foregroundStyle(Color.soft)
                 #else
-                Text("\(gb(m["size"].double ?? 0)) · for \(m["ram"].int ?? 0) GB computers" + (id == builtin?["recommended"].string ? " · best for this computer" : ""))
+                Text("\(gb(m["size"].double ?? 0)) · for \(m["ram"].int ?? 0) GB computers" + (m["retired"].bool ? " · no longer offered" : id == builtin?["recommended"].string ? " · best for this computer" : ""))
                     .font(.footnote).foregroundStyle(Color.soft)
                 #endif
                 if d["state"].string == "error", let e = d["error"].string { Text(e).font(.footnote).foregroundStyle(Color.caramel) }

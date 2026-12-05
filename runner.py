@@ -22,18 +22,28 @@ from pathlib import Path
 
 import llm_inapp
 
+# Qwen publishes no GGUF files for Qwen3.5: they come from llama.cpp's makers (ggml-org) and Unsloth.
 MODELS = [
+    {"id": "qwen35-4b", "name": "Qwen3.5 4B", "ram": 8, "repo": "ggml-org/Qwen3.5-4B-GGUF",
+     "revision": "8d43d974efc48399cb58957ad49c8b26bf5a109c", "file": "Qwen3.5-4B-Q4_K_M.gguf",
+     "size": 3032091584, "sha256": "217002fa8008ef4fc6d548353a3aebef055a96e6ff8e0e2c0953ef8254a89c14"},
+    {"id": "qwen35-9b", "name": "Qwen3.5 9B", "ram": 16, "repo": "unsloth/Qwen3.5-9B-GGUF",
+     "revision": "3885219b6810b007914f3a7950a8d1b469d598a5", "file": "Qwen3.5-9B-Q4_K_M.gguf",
+     "size": 5680522464, "sha256": "03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8"},
+    {"id": "qwen3-14b", "name": "Qwen3 14B", "ram": 32, "repo": "Qwen/Qwen3-14B-GGUF",
+     "revision": "530227a7d994db8eca5ab5ced2fb692b614357fd", "file": "Qwen3-14B-Q4_K_M.gguf",
+     "size": 9001752960, "sha256": "500a8806e85ee9c83f3ae08420295592451379b4f8cf2d0f41c15dffeb6b81f0"},
+]
+# No longer offered: kept for whoever has one downloaded, until they delete it.
+RETIRED = [
     {"id": "qwen3-4b", "name": "Qwen3 4B", "ram": 8, "repo": "Qwen/Qwen3-4B-GGUF",
      "revision": "bc640142c66e1fdd12af0bd68f40445458f3869b", "file": "Qwen3-4B-Q4_K_M.gguf",
      "size": 2497280256, "sha256": "7485fe6f11af29433bc51cab58009521f205840f5b4ae3a32fa7f92e8534fdf5"},
     {"id": "qwen3-8b", "name": "Qwen3 8B", "ram": 16, "repo": "Qwen/Qwen3-8B-GGUF",
      "revision": "7c41481f57cb95916b40956ab2f0b139b296d974", "file": "Qwen3-8B-Q4_K_M.gguf",
      "size": 5027783488, "sha256": "d98cdcbd03e17ce47681435b5150e34c1417f50b5c0019dd560e4882c5745785"},
-    {"id": "qwen3-14b", "name": "Qwen3 14B", "ram": 32, "repo": "Qwen/Qwen3-14B-GGUF",
-     "revision": "530227a7d994db8eca5ab5ced2fb692b614357fd", "file": "Qwen3-14B-Q4_K_M.gguf",
-     "size": 9001752960, "sha256": "500a8806e85ee9c83f3ae08420295592451379b4f8cf2d0f41c15dffeb6b81f0"},
 ]
-_BY_ID = {m["id"]: m for m in MODELS}
+_BY_ID = {m["id"]: m for m in MODELS + RETIRED}
 
 IDLE = 300                  # seconds unused before the model leaves memory
 _START_TIMEOUT = 180
@@ -65,6 +75,9 @@ _downloads = {}             # id -> {"done", "total", "state", "error", "stop"}
 def setup(data_dir):
     global _dir
     _dir = Path(data_dir) / "models"
+    for m in RETIRED:                   # a half download of a model no longer offered can't be finished
+        with contextlib.suppress(OSError):
+            (_dir / (m["file"] + ".part")).unlink()
     atexit.register(stop)
     threading.Thread(target=_stop_when_idle, daemon=True).start()
 
@@ -134,26 +147,26 @@ def choose(saved):
     even if Settings wasn't saved after it."""
     if saved and downloaded(saved):
         return saved
-    have = [m["id"] for m in MODELS if downloaded(m["id"])]
+    have = [m["id"] for m in RETIRED + MODELS if downloaded(m["id"])]
     return recommended() if recommended() in have else (have[-1] if have else saved)
 
 
 def status():
     out = []
-    for m in MODELS:
+    for m in MODELS + [m for m in RETIRED if downloaded(m["id"])]:
         d = _downloads.get(m["id"])
         out.append({"id": m["id"], "name": m["name"], "size": m["size"], "ram": m["ram"],
-                    "downloaded": downloaded(m["id"]),
+                    "downloaded": downloaded(m["id"]), "retired": m in RETIRED,
                     "download": {k: d[k] for k in ("done", "total", "state", "error")} if d else None})
     return {"available": available(), "ram_gb": memory_gb(), "recommended": recommended(),
             "running": _model if _proc and _proc.poll() is None else None, "models": out}
 
 
-# ── Downloads: from the model's makers on Hugging Face, at a fixed version, checked ──
+# ── Downloads: from Hugging Face, at a fixed version, checked ──
 
 def download(model_id):
     m = _BY_ID.get(model_id)
-    if not m:
+    if not m or m in RETIRED:
         raise ValueError("There is no such model.")
     if downloaded(model_id):
         return

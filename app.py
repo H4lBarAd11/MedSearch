@@ -6563,7 +6563,7 @@ def settings():
             CONFIG["local_ai_url"] = local_url
         if data.get("local_ai_runs") in ("medsearch", "server"):
             CONFIG["local_ai_runs"] = data["local_ai_runs"]
-        if data.get("local_builtin_model") in [m["id"] for m in runner.MODELS]:
+        if data.get("local_builtin_model") in [m["id"] for m in runner.MODELS + runner.RETIRED]:
             CONFIG["local_builtin_model"] = data["local_builtin_model"]
         if isinstance(data.get("local_ai_model"), str):  # none chosen is a choice too
             CONFIG["local_ai_model"] = data["local_ai_model"].strip()[:200]

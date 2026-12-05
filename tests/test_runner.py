@@ -127,14 +127,34 @@ def test_the_routes_need_the_token_and_report_progress(client, auth, monkeypatch
 
 
 def test_the_largest_model_that_fits_is_recommended(monkeypatch):
-    for ram, best in ((8, "qwen3-4b"), (16, "qwen3-8b"), (24, "qwen3-8b"), (64, "qwen3-14b"), (4, "qwen3-4b")):
+    for ram, best in ((8, "qwen35-4b"), (16, "qwen35-9b"), (24, "qwen35-9b"), (64, "qwen3-14b"), (4, "qwen35-4b")):
         monkeypatch.setattr(R, "memory_gb", lambda: ram)
         assert R.recommended() == best
 
 
 def test_the_catalogue_names_fixed_versions_and_checksums():
-    for m in R.MODELS:
-        assert len(m["revision"]) == 40 and len(m["sha256"]) == 64 and m["repo"].startswith("Qwen/")
+    for m in R.MODELS + R.RETIRED:
+        assert len(m["revision"]) == 40 and len(m["sha256"]) == 64
+        assert m["repo"].split("/")[0] in ("Qwen", "ggml-org", "unsloth")
+    assert len(R._BY_ID) == len(R.MODELS) + len(R.RETIRED)
+
+
+def test_a_retired_model_is_kept_only_while_downloaded(monkeypatch, tmp_path):
+    old = R.RETIRED[1]
+    R.setup(tmp_path)
+    R._dir.mkdir(parents=True)
+    (R._dir / (R.RETIRED[0]["file"] + ".part")).write_bytes(b"x")
+    R.setup(tmp_path)
+    assert not (R._dir / (R.RETIRED[0]["file"] + ".part")).exists()
+    assert old["id"] not in [m["id"] for m in R.status()["models"]]
+    with pytest.raises(ValueError):
+        R.download(old["id"])
+    monkeypatch.setattr(R, "downloaded", lambda i: i == old["id"])
+    monkeypatch.setattr(R, "memory_gb", lambda: 16)
+    listed = {m["id"]: m for m in R.status()["models"]}
+    assert listed[old["id"]]["retired"] and not listed["qwen35-9b"]["retired"]
+    assert R.recommended() == "qwen35-9b"
+    assert R.choose(old["id"]) == old["id"] and R.choose("") == old["id"]
 
 
 class FakeServer:

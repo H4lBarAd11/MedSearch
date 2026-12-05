@@ -4,6 +4,10 @@ The newest version first. MedSearch shows the entry for a new version in the
 update prompt, so this file is what a user reads before choosing to update:
 one line per change, in plain words, no internals.
 
+## 3.1
+
+- The models MedSearch runs itself are newer: Qwen3.5 4B and 9B take the place of Qwen3 4B and 8B. Qwen3 14B stays for computers with 32 GB. A Qwen3 model you already downloaded keeps working until you delete it.
+
 ## 3.0
 
 - On a Mac with Apple silicon and macOS 26 or later, MedSearch comes as an app made for macOS 26: the same searches, sources and AI, drawn by macOS itself. MedSearch offers to move to it once; Later puts it off for a day, and Settings has Move to the new MedSearch. Moving keeps your settings, history, saved searches, API keys and remembered library sign-ins, and macOS may ask once to let the new app read the sign-ins. Exports saved in MedSearch go to a "MedSearch exports" folder in Downloads.

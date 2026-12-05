@@ -67,8 +67,8 @@ def test_on_ios_it_is_offered_only_with_the_library(monkeypatch):
     assert R.available()
 
 
-@pytest.mark.parametrize("left, best", [(3 * GB, "qwen3-4b"), (5 * GB, "qwen3-4b"), (7 * GB, "qwen3-8b"),
-                                        (12 * GB, "qwen3-14b"), (None, "qwen3-8b")])
+@pytest.mark.parametrize("left, best", [(3 * GB, "qwen35-4b"), (5 * GB, "qwen35-4b"), (7 * GB, "qwen35-9b"),
+                                        (8 * GB, "qwen35-9b"), (12 * GB, "qwen3-14b"), (None, "qwen35-9b")])
 def test_on_ios_what_the_app_may_use_picks_the_model(monkeypatch, left, best):
     monkeypatch.setattr(R, "_IOS", True)
     monkeypatch.setattr(L, "memory_left", lambda: left)

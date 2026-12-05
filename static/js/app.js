@@ -2003,7 +2003,7 @@ function renderBuiltin() {
     } else {
       right = `<button class="proxy-edit" type="button" onclick="loadBuiltin('download', '${id}')">${d.done ? 'Go on' : 'Download'}</button>`;
     }
-    const fits = m.id === builtin.recommended ? ' · best for this computer' : '';
+    const fits = m.retired ? ' · no longer offered' : m.id === builtin.recommended ? ' · best for this computer' : '';
     return `<div class="proxy-row builtin-row">
       <input type="radio" name="builtinPick" class="proxy-active" ${m.id === builtinModel ? 'checked' : ''}
              ${m.downloaded ? '' : 'disabled'} onchange="builtinModel = '${id}'"
