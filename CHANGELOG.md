@@ -7,6 +7,8 @@ one line per change, in plain words, no internals.
 ## 3.1
 
 - The models MedSearch runs itself are newer: Qwen3.5 4B and 9B take the place of Qwen3 4B and 8B. Qwen3 14B stays for computers with 32 GB. A Qwen3 model you already downloaded keeps working until you delete it.
+- On iPhone and iPad, the AI can use a free model inside MedSearch too, with no key and nothing sent anywhere: pick Local in Settings, then download a model there. The phone or tablet suggests the size it can run.
+- On iPad, the panels that open from the bottom bar open where there is room, instead of partly off the screen.
 
 ## 3.0
 
