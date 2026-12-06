@@ -158,6 +158,9 @@ struct AskBar: View {
         guard !model.thinking else { return }
         model.ask(draft)
         draft = ""
+        #if os(iOS)
+        typing = false
+        #endif
     }
 }
 

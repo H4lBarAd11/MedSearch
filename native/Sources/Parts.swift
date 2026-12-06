@@ -20,7 +20,17 @@ struct NoticeAlert: ViewModifier {
                 if n.asks { Button(n.cancel, role: .cancel) { n.onCancel?() } }
             } message: { n in if !n.text.isEmpty { Text(n.text) } }
             .onChange(of: model.notice?.field, initial: true) { field = model.notice?.field ?? "" }
+            #if os(iOS)
+            .scrollDismissesKeyboard(.interactively)
+            #endif
     }
+}
+
+/// Lowers the keyboard, whichever box it is typing in.
+func hideKeyboard() {
+    #if os(iOS)
+    UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+    #endif
 }
 
 extension View {

@@ -78,7 +78,7 @@ struct SearchView: View {
             }
             .overlay(alignment: .bottom) { floating.padding(.bottom, 84) }
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { room = $0 }
-            .background(Color.ground.ignoresSafeArea())
+            .background(Color.ground.ignoresSafeArea().onTapGesture(perform: hideKeyboard))
             .notices(model, active: !model.covered(narrow: narrow))
             .sheet(isPresented: shown(.settings)) { SettingsView(model: model).tint(.sage).notices(model) }
             .sheet(isPresented: shown(.help)) { HelpView(model: model).tint(.sage).notices(model) }
@@ -195,6 +195,9 @@ private struct SearchBar: View {
                 .textFieldStyle(.plain).font(.body).submitLabel(.search).onSubmit { model.search() }
                 .focused($typing)
                 .onChange(of: model.focusSearch) { typing = true }
+                #if os(iOS)
+                .onChange(of: model.searching) { if model.searching { typing = false } }
+                #endif
             if !narrow { SourcesButton(model: model).buttonStyle(.shadedPill) }
             if model.searching { Button("Stop") { model.stop() }.buttonStyle(.shadedPill) }
             else { Button("Search") { model.search() }.buttonStyle(.shadedPillProminent) }
