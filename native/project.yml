@@ -31,7 +31,7 @@ targets:
     dependencies: [{framework: Support/ios/Python.xcframework, embed: true}, {framework: Support/ios/MedSearchLLM.framework, embed: true, link: false}]
     info:
       path: build-info/ios.plist
-      properties: {CFBundleDisplayName: "$(PRODUCT_NAME)", CFBundleShortVersionString: "$(MARKETING_VERSION)", CFBundleVersion: "$(CURRENT_PROJECT_VERSION)", MedSearchDataHome: "$(MEDSEARCH_DATA_HOME)", NSAppTransportSecurity: {NSAllowsLocalNetworking: true, NSAllowsArbitraryLoadsInWebContent: true}, NSLocalNetworkUsageDescription: "MedSearch connects to the AI model on your own computer, if you choose one in Settings.", UILaunchScreen: {}, UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]}
+      properties: {CFBundleDisplayName: "$(PRODUCT_NAME)", CFBundleShortVersionString: "$(MARKETING_VERSION)", CFBundleVersion: "$(CURRENT_PROJECT_VERSION)", MedSearchDataHome: "$(MEDSEARCH_DATA_HOME)", NSAppTransportSecurity: {NSAllowsLocalNetworking: true, NSAllowsArbitraryLoadsInWebContent: true}, NSLocalNetworkUsageDescription: "MedSearch connects to the AI model on your own computer, if you choose one in Settings.", UILaunchScreen: {}, BGTaskSchedulerPermittedIdentifiers: ["$(PRODUCT_BUNDLE_IDENTIFIER).answer.*"], UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]}
     postBuildScripts:
       - name: Engine
         basedOnDependencyAnalysis: false

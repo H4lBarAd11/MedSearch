@@ -140,7 +140,7 @@ struct SettingsView: View {
             ForEach(builtin?["models"].list ?? [], id: \.self) { m in builtinRow(m) }
         } header: { Text("Model") } footer: {
             #if os(iOS)
-            hint("MedSearch downloads the model (Qwen’s, from Hugging Face) once, checks it, and runs it only while you use AI. It runs inside MedSearch and never goes online, so nothing you give it leaves this \(device). Keep MedSearch open while it writes or downloads: iOS pauses apps in the background. Answers are slower than the paid ones, and a small model makes more mistakes.")
+            hint("MedSearch downloads the model (Qwen’s, from Hugging Face) once, checks it, and runs it only while you use AI. It runs inside MedSearch and never goes online, so nothing you give it leaves this \(device). If you leave MedSearch while it writes, it pauses and goes on when you come back: iOS lets no app use the \(device)’s graphics chip in the background. Keep MedSearch open while the model downloads. Answers are slower than the paid ones, and a small model makes more mistakes.")
             #else
             hint("MedSearch downloads the model (Qwen’s, from Hugging Face) once, checks it, and runs it only while you use AI. It runs with no network, so nothing you give it leaves this computer. Answers are slower than the paid ones, and a small model makes more mistakes.")
             #endif

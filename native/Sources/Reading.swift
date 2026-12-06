@@ -26,11 +26,13 @@ struct ExplainView: View {
         }
         .sheetSize(720, 560)
         .task {
+            let writing = Writing("Explaining a paper", article.title)
+            defer { writing.end() }
             do {
                 await model.readFree(["idx": .number(Double(article.id))])
                 for try await ev in Engine.shared.events("/explain/\(article.id)") {
                     if ev["type"].string == "basis" { basis = !ev["full"].bool ? "From the abstract only." : ev["whole"].bool ? "From the full text." : "From the first part of the full text: the rest is too long for this model." }
-                    if ev["type"].string == "chunk" { text += ev["text"].string ?? "" }
+                    if ev["type"].string == "chunk" { text += ev["text"].string ?? ""; writing.step() }
                     if ev["type"].string == "error" { throw Engine.Failure(text: ev["text"].string ?? "The AI gave no answer.") }
                 }
                 model.announce("The explanation is written.")

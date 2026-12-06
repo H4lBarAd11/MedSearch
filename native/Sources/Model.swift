@@ -543,10 +543,12 @@ final class SearchModel {
         synthesisTask?.cancel()
         synthesis = ""; synthesising = true; synthesisOpen = true
         synthesisTask = Task {
+            let writing = Writing("Writing a synthesis", "\(articles.count) papers")
+            defer { writing.end() }
             do {
                 for try await ev in Engine.shared.events("/synthesis") {
                     if Task.isCancelled { break }
-                    if ev["type"].string == "chunk" { synthesis += ev["text"].string ?? "" }
+                    if ev["type"].string == "chunk" { synthesis += ev["text"].string ?? ""; writing.step() }
                     if ev["type"].string == "error" { throw Engine.Failure(text: ev["text"].string ?? "The AI gave no answer.") }
                 }
             } catch {
@@ -581,6 +583,8 @@ final class SearchModel {
         thinking = true
         let sent = messages.map { JSONValue.object(["role": .text($0.mine ? "user" : "assistant"), "content": .text($0.text)]) }
         chat = Task {
+            let writing = Writing("Answering", words)
+            defer { writing.end() }
             do {
                 var started = false
                 var read: [Int] = []
@@ -591,6 +595,7 @@ final class SearchModel {
                     if ev["type"].string == "chunk" {
                         if !started { messages.append(Message(mine: false, text: "", read: read)); started = true }
                         if let last = messages.indices.last, !messages[last].mine { messages[last].text += ev["text"].string ?? "" }
+                        writing.step()
                     }
                     if ev["type"].string == "error" {
                         // Dropped, so it is not sent back as context.

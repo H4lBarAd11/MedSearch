@@ -67,6 +67,9 @@ def _library():
     return _lib
 
 
+KEEP_ALIVE = 10                 # seconds of silence before a keep-alive line
+
+
 class TooLong(Exception):
     pass
 
@@ -244,7 +247,15 @@ class Server:
         def events():
             try:
                 yield ("data: " + json.dumps(chunk({"role": "assistant", "content": ""})) + "\n\n").encode()
-                while (item := out.get()) is not None:
+                while True:
+                    try:
+                        item = out.get(timeout=KEEP_ALIVE)
+                    except queue.Empty:
+                        # Paused while the app is away (or reading a long text): a comment, so the reader waits on.
+                        yield b": keep-alive\n\n"
+                        continue
+                    if item is None:
+                        break
                     yield ("data: " + json.dumps(item) + "\n\n").encode()
                 yield b"data: [DONE]\n\n"
             finally:

@@ -88,6 +88,47 @@ def test_without_the_library_nothing_is_offered(monkeypatch, tmp_path):
     assert not L.available()
 
 
+class SlowModel:
+    """Says its first word only after a while, as the built-in model paused while the app is away."""
+    n_ctx, template = 4096, None
+
+    def __init__(self, path, ctx):
+        pass
+
+    def prompt(self, messages):
+        return "q"
+
+    def count(self, text):
+        return 1
+
+    def write(self, prompt, most, piece):
+        import time
+        time.sleep(0.35)
+        piece("Gliomas ")
+        piece("are tumours.")
+        return 1, 2, True
+
+    def cancel(self):
+        pass
+
+    def close(self):
+        pass
+
+
+def test_a_paused_answer_keeps_its_reader_waiting_and_then_comes_whole(monkeypatch):
+    monkeypatch.setattr(L, "Model", SlowModel)
+    monkeypatch.setattr(L, "KEEP_ALIVE", 0.1)
+    s = L.Server("x.gguf", 4096, "k3y", "test")
+    try:
+        raw = _ask(s, {"messages": ASK, "stream": True}).read().decode()
+    finally:
+        s.terminate()
+    assert ": keep-alive" in raw                         # the engine reads on: 600 s would end it otherwise
+    events = [json.loads(line[6:]) for line in raw.split("\n") if line.startswith("data: ") and line != "data: [DONE]"]
+    assert "".join(e["choices"][0]["delta"].get("content") or "" for e in events) == "Gliomas are tumours."
+    assert raw.rstrip().endswith("data: [DONE]")
+
+
 # With the library built for this Mac (native/llm/build.sh mac) and a small Qwen3 GGUF:
 #   MEDSEARCH_LLM_LIB=.../libmedsearch_llm.dylib MEDSEARCH_LLM_TEST_MODEL=.../Qwen3-0.6B-Q8_0.gguf pytest
 REAL = os.environ.get("MEDSEARCH_LLM_LIB") and os.environ.get("MEDSEARCH_LLM_TEST_MODEL")

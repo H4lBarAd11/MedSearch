@@ -8,8 +8,10 @@
 #pragma clang diagnostic ignored "-Wdeprecated-declarations"
 
 #include <atomic>
+#include <chrono>
 #include <cstring>
 #include <string>
+#include <thread>
 #include <vector>
 
 namespace {
@@ -20,6 +22,22 @@ struct Model {
     const llama_vocab *vocab = nullptr;
     std::atomic<bool> stop{false};
 };
+
+// Set while the app is in the background, where iOS refuses work on the GPU: the model waits before its next
+// step, the step already sent finishing, and goes on from there when the app is back.
+std::atomic<bool> paused{false};
+std::atomic<int> writing{0};      // answers being written now
+
+struct Writing {
+    Writing() { ++writing; }
+    ~Writing() { --writing; }
+};
+
+// False if stopped while waiting.
+bool wait_while_paused(const Model *m) {
+    while (paused.load() && !m->stop.load()) std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    return !m->stop.load();
+}
 
 void say(char *err, int len, const std::string &text) {
     if (err && len > 0) {
@@ -114,11 +132,17 @@ void ms_cancel(void *h) {
     if (h) static_cast<Model *>(h)->stop = true;
 }
 
+// Called by the app itself (not Python) as it leaves the screen and comes back.
+void ms_pause(int on) { paused = on != 0; }
+// Whether the built-in model is writing: the app says so on the lock screen.
+int ms_writing(void) { return writing.load(); }
+
 // 0 when done; 1 when the text is longer than the model reads at once; -1 on another failure.
 int ms_generate(void *h, const char *prompt, int max_tokens, float temp, int top_k, float top_p, float min_p,
                 unsigned seed, ms_piece_fn piece, void *user, int *n_prompt, int *n_out, char *err, int errlen) {
     auto *m = static_cast<Model *>(h);
     if (!m) return -1;
+    Writing busy;
     m->stop = false;
     *n_prompt = *n_out = 0;
     std::vector<llama_token> toks = tokens_of(m->vocab, prompt);
@@ -131,6 +155,7 @@ int ms_generate(void *h, const char *prompt, int max_tokens, float temp, int top
     llama_memory_clear(llama_get_memory(m->ctx), true);
     for (size_t i = 0; i < toks.size(); i += 2048) {
         int n = (int)std::min<size_t>(2048, toks.size() - i);
+        if (!wait_while_paused(m)) return 0;
         if (llama_decode(m->ctx, llama_batch_get_one(toks.data() + i, n)) != 0) {
             say(err, errlen, "The model couldn't read the text.");
             return -1;
@@ -159,6 +184,7 @@ int ms_generate(void *h, const char *prompt, int max_tokens, float temp, int top
             pending.erase(0, cut);
             if (piece(out.c_str(), user)) break;
         }
+        if (!wait_while_paused(m)) break;
         if (llama_decode(m->ctx, llama_batch_get_one(&t, 1)) != 0) {
             say(err, errlen, "The model stopped while writing.");
             result = -1;
