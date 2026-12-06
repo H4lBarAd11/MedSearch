@@ -1,6 +1,7 @@
 // Copyright 2026 Riccardo Nevoso. Licensed under the Apache License, Version 2.0.
 #import "PythonEngine.h"
 #include <Python/Python.h>
+#include <signal.h>
 
 static BOOL failed(PyStatus status, NSString **error) {
     if (!PyStatus_Exception(status)) return NO;
@@ -42,6 +43,8 @@ NSString *MSStartEngine(NSString *home, NSArray<NSString *> *paths, NSString *da
     PyConfig_InitIsolatedConfig(&config);
     config.write_bytecode = 0;             // the app bundle is signed
     config.install_signal_handlers = 0;
+    // Python ignores SIGPIPE only with its handlers: without, a closed connection ends the app.
+    signal(SIGPIPE, SIG_IGN);
     config.module_search_paths_set = 1;
     BOOL bad = failed(PyConfig_SetBytesString(&config, &config.home, home.fileSystemRepresentation), error);
     for (NSString *path in paths) {

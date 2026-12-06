@@ -175,10 +175,10 @@ struct FloatingTitle: View {
     let close: () -> Void
     var body: some View {
         HStack {
-            Label { Text(title) } icon: { Image(icon: icon) }.font(.headline).foregroundStyle(Color.ai)
+            Label { Text(title) } icon: { Image(icon: icon) }.font(.headline).foregroundStyle(Color.aiInk).accessibilityAddTraits(.isHeader)
             Spacer()
             if let stop { Button("Stop", systemImage: "stop.fill", action: stop).buttonStyle(.shaded) }
-            Button("Close", systemImage: "xmark", action: close).labelStyle(.iconOnly).buttonStyle(.shadedText)
+            Button("Close", systemImage: "xmark", action: close).labelStyle(.iconOnly).buttonStyle(.shadedText).touchTarget()
         }
         .padding(.horizontal, 18).padding(.vertical, 12)
     }
@@ -190,9 +190,10 @@ private struct SearchBar: View {
     @FocusState private var typing: Bool
     var body: some View {
         HStack(spacing: 10) {
-            Image(systemName: "magnifyingglass").foregroundStyle(Color.soft)
-            TextField("e.g. cognitive mapping awake surgery…", text: $model.query)
+            Image(systemName: "magnifyingglass").foregroundStyle(Color.soft).accessibilityHidden(true)
+            TextField("Search", text: $model.query, prompt: Text("e.g. cognitive mapping awake surgery…"))
                 .textFieldStyle(.plain).font(.body).submitLabel(.search).onSubmit { model.search() }
+                .accessibilityLabel("Search")
                 .focused($typing)
                 .onChange(of: model.focusSearch) { typing = true }
                 #if os(iOS)
@@ -203,7 +204,8 @@ private struct SearchBar: View {
             else { Button("Search") { model.search() }.buttonStyle(.shadedPillProminent) }
         }
         .padding(.leading, 14).padding(.trailing, 6)
-        .frame(height: narrow ? 44 : 36)
+        // At least, so the largest text sizes grow it rather than cut it.
+        .frame(minHeight: narrow ? 44 : 36)
         .glassEffect(.regular, in: .capsule)
         .frame(maxWidth: 860)
     }
@@ -226,6 +228,7 @@ private struct Chips: View {
         HStack(spacing: 6) {
             Text("\(Text("\(kind):").foregroundStyle(Color.soft)) \(text)").lineLimit(1)
             Button("Remove \(kind.lowercased())", systemImage: "xmark", action: clear).labelStyle(.iconOnly).buttonStyle(ShadedPlain(shape: Circle(), reach: 4)).foregroundStyle(Color.soft)
+                .touchTarget().padding(.vertical, -12)
         }
         .font(.callout).padding(.horizontal, 12).padding(.vertical, 5)
         .glassEffect(.regular, in: .capsule)
@@ -312,14 +315,17 @@ private struct Dock: View {
                 Text(name).font(narrow || (item ?? 84) < 70 ? .caption2 : .callout).lineLimit(1).fixedSize().padding(.horizontal, narrow ? 1.5 : 0)
             }
             .fontWeight(on ? .semibold : .regular)
-            .foregroundStyle(on ? Color.chosenInk : panel == .assistant || (panel == .ai && model.aiOn) ? Color.ai : Color.primary)
+            .foregroundStyle(on ? Color.chosenInk : panel == .assistant || (panel == .ai && model.aiOn) ? Color.aiInk : Color.primary)
             .frame(maxWidth: narrow ? .infinity : nil)
             .frame(width: narrow ? nil : item ?? 84, height: 56)
             .contentShape(.capsule)
         }
         .buttonStyle(ShadedPlain(shape: DockShape()))
         .matchedGeometryEffect(id: panel?.rawValue ?? "home", in: places)
+        .accessibilityLabel(name)
         .accessibilityAddTraits(on ? .isSelected : [])
+        // Its text stays small to fit the bar: a long press shows it large, as in Apple's own tab bars.
+        .accessibilityShowsLargeContentViewer { Image(icon: icon); Text(name) }
         .popover(isPresented: popover(panel), arrowEdge: Self.panelEdge) { content(panel).tint(.sage).notices(model) }
     }
 

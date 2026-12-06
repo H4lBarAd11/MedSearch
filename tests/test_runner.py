@@ -45,7 +45,7 @@ def models(monkeypatch, tmp_path):
     monkeypatch.setattr(A.urllib.request, "urlopen", urllib.request.build_opener(urllib.request.ProxyHandler({})).open)
     monkeypatch.setattr(R, "_dir", tmp_path / "models")
     model = {"id": "tiny", "name": "Tiny", "ram": 1, "repo": "x/y", "revision": "abc", "file": "tiny.gguf",
-             "size": len(BODY), "sha256": hashlib.sha256(BODY).hexdigest()}
+             "size": len(BODY), "sha256": hashlib.sha256(BODY).hexdigest(), "kv": 32768}
     monkeypatch.setattr(R, "MODELS", [model])
     monkeypatch.setattr(R, "_BY_ID", {"tiny": model})
     monkeypatch.setattr(R, "_downloads", {})
@@ -319,3 +319,14 @@ def test_deleting_during_a_download_leaves_nothing(monkeypatch, models):
     if t:
         t.join(5)
     assert not R.downloaded("tiny") and not [p for p in R._dir.iterdir() if p.suffix in (".gguf", ".part")]
+
+
+@pytest.mark.parametrize("ram, model, ctx", [(16, "qwen35-9b", 32768), (8, "qwen35-4b", 32768), (16, "qwen3-8b", 16384),
+                                            (8, "qwen3-4b", 8192), (32, "qwen3-14b", 32768), (4, "qwen35-4b", 8192)])
+def test_the_context_follows_the_models_memory_per_token(monkeypatch, ram, model, ctx):
+    monkeypatch.setattr(R, "memory_gb", lambda: ram)
+    assert R._context_size(model) == ctx
+
+
+def test_every_model_says_its_memory_per_token():
+    assert all(m["kv"] > 0 for m in R.MODELS + R.RETIRED)

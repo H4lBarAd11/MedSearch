@@ -4,6 +4,16 @@ The newest version first. MedSearch shows the entry for a new version in the
 update prompt, so this file is what a user reads before choosing to update:
 one line per change, in plain words, no internals.
 
+## 3.2
+
+- The models MedSearch runs itself can read a whole paper at once: Qwen3.5 takes in up to 32,000 tokens of text where it took 8,000 or 16,000, as far as the computer's or the iPhone's memory allows. A whole paper takes a minute or two.
+- With a local model, Explain and the assistant can now read free PDFs from journals that first check for a robot, such as the Journal of Neurosurgery: MedSearch opens them in a browser you don't see. Before, the AI got only the abstract. This is in the app for macOS 26 and for iPhone and iPad.
+- On iPhone and iPad, the keyboard goes down when you search, send a question, scroll, or tap outside the box.
+- Closing Explain, a synthesis or the assistant while the AI is still writing no longer closes MedSearch with it, in the app for macOS 26 and for iPhone and iPad.
+- Buttons and badges are rounded Liquid Glass, each washed with its own colour, in the app for macOS 26 and for iPhone and iPad.
+- Better for VoiceOver, larger text and Increase Contrast: VoiceOver can jump from paper to paper by heading and says when a search, an explanation or an answer is ready; at the largest text sizes nothing runs off the screen; with Increase Contrast on, coloured words are darker; caramel words are easier to read everywhere; small buttons are easier to tap on iPhone and iPad.
+- On a Mac, a Search menu and more of the AI menu do from the keyboard what the buttons do (⌘S saves a search, ⌘E exports, ⇧⌘S writes a synthesis), the article window takes ⌘[, ⌘] and ⌘R, the PDF view ⌘+, ⌘− and ⌘0, and Esc closes Help.
+
 ## 3.1
 
 - The models MedSearch runs itself are newer: Qwen3.5 4B and 9B take the place of Qwen3 4B and 8B. Qwen3 14B stays for computers with 32 GB. A Qwen3 model you already downloaded keeps working until you delete it.

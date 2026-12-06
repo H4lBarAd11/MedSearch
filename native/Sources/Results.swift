@@ -5,6 +5,11 @@ struct Results: View {
     @Bindable var model: SearchModel
     let narrow: Bool
     @State private var flashed: Int?
+    @AccessibilityFocusState private var spoken: Int?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var textSize
+    /// At the largest text sizes a wide window lays out as a narrow one, or the rows run off its side.
+    private var stacked: Bool { narrow || textSize.isAccessibilitySize }
 
     var body: some View {
         if model.lastSearch == nil {
@@ -25,7 +30,7 @@ struct Results: View {
                     LazyVStack(alignment: .leading, spacing: 0) {
                         meshRows
                         header
-                        if !model.articles.isEmpty { Filters(model: model, narrow: narrow).padding(.bottom, 16) }
+                        if !model.articles.isEmpty { Filters(model: model, narrow: stacked).padding(.bottom, 16) }
                         if !model.articles.isEmpty, model.shown.isEmpty {
                             ContentUnavailableView("No papers match these filters", systemImage: "line.3.horizontal.decrease.circle")
                                 .frame(maxWidth: .infinity)
@@ -50,8 +55,10 @@ struct Results: View {
                 .onChange(of: model.jump) {
                     guard let id = model.jump else { return }
                     model.jump = nil
-                    withAnimation { scroll.scrollTo(id, anchor: .center) }
+                    withAnimation(reduceMotion ? nil : .default) { scroll.scrollTo(id, anchor: .center) }
                     flashed = id
+                    // VoiceOver goes where the eye is sent.
+                    spoken = id
                     Task { try? await Task.sleep(for: .seconds(1.2)); withAnimation { flashed = nil } }
                 }
             }
@@ -76,16 +83,12 @@ struct Results: View {
     private var header: some View {
         let count = Text("\(Text("\(model.articles.count)").bold()) \(Text(model.articles.count == 1 ? "article" : "articles").foregroundStyle(Color.soft)) \(Text(model.progress).foregroundStyle(Color.soft))")
         let buttons = Group {
-            if model.aiOn { Button { model.openSynthesis() } label: { Label("AI Synthesis", image: "medsearch.brain") }.tint(.ai) }
+            if model.aiOn { Button { model.openSynthesis() } label: { Label("AI Synthesis", image: "medsearch.brain").foregroundStyle(Color.aiInk) }.tint(.ai) }
             Button("Save", systemImage: "star") { model.saveSearch() }
-            Button("Export", systemImage: "square.and.arrow.down") {
-                if model.articles.isEmpty { model.fail("No articles to export.") }
-                else if model.shown.isEmpty { model.fail("The filters hide every result. Change them to export something.", "Nothing to export") }
-                else { model.sheet = .export }
-            }
+            Button("Export", systemImage: "square.and.arrow.down") { model.export() }
         }
         return Group {
-            if narrow { VStack(alignment: .leading, spacing: 8) { count; Flow { buttons } } } else { HStack { count; Spacer(); buttons } }
+            if stacked { VStack(alignment: .leading, spacing: 8) { count; Flow { buttons } } } else { HStack { count; Spacer(); buttons } }
         }
         .buttonStyle(.shaded).padding(.bottom, 10)
     }
@@ -94,21 +97,26 @@ struct Results: View {
         let articles = g.ids.compactMap(model.article).filter(model.passes)
         HStack(spacing: 8) {
             Image(systemName: icon(g.name))
-            Text(g.name.uppercased()).fontWeight(.semibold).kerning(1)
+            Text(g.name).textCase(.uppercase).fontWeight(.semibold).kerning(1)
             if g.searching { ProgressView().controlSize(.mini); Text("searching…") }
-            else { Text("\(articles.count)").padding(.horizontal, 7).padding(.vertical, 2).background(Color.inset, in: .rect(cornerRadius: 4)) }
+            else { Text("\(articles.count)").padding(.horizontal, 9).padding(.vertical, 2).glassEffect(.regular, in: .capsule) }
         }
         .font(.footnote).foregroundStyle(Color.soft).padding(.top, 6)
+        // One heading per source, for VoiceOver's rotor: "PubMed, 10 results", not an icon's name and a bare number.
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(g.searching ? "\(g.name), searching" : "\(g.name), \(articles.count) \(articles.count == 1 ? "result" : "results")")
+        .accessibilityAddTraits(.isHeader)
         Divider().padding(.vertical, 10)
         if let problem = g.problem {
-            Label(problem, systemImage: "exclamationmark.triangle").font(.callout).foregroundStyle(Color.caramel)
+            Label(problem, systemImage: "exclamationmark.triangle").font(.callout).foregroundStyle(Color.caramelDeep)
                 .padding(.horizontal, 12).padding(.vertical, 8).frame(maxWidth: .infinity, alignment: .leading)
-                .background(Color.caramel.opacity(0.12), in: .rect(cornerRadius: 8)).padding(.bottom, 12)
+                .background(Color.caramel.opacity(0.12), in: .rect(cornerRadius: 18)).padding(.bottom, 12)
         }
         if let note = g.note { Text(note).font(.callout).italic().foregroundStyle(Color.soft).padding(.bottom, 12) }
         ForEach(articles) { a in
-            Card(model: model, article: a, narrow: narrow)
-                .background { if flashed == a.id { RoundedRectangle(cornerRadius: 10).fill(Color.lensTint).padding(-10) } }
+            Card(model: model, article: a, narrow: stacked)
+                .accessibilityFocused($spoken, equals: a.id)
+                .background { if flashed == a.id { RoundedRectangle(cornerRadius: 22).fill(Color.lensTint).padding(-10) } }
                 .id(a.id)
             Divider().padding(.vertical, 18)
         }
@@ -127,18 +135,19 @@ private struct Filters: View {
         let parts = Group {
             Toggle("Free full text only", isOn: $model.freeOnly)
                 #if os(macOS)
-                .toggleStyle(.checkbox)
+                .toggleStyle(.switch).controlSize(.small)
                 #endif
             Picker("Study type", selection: $model.studyType) {
                 Text("All study types").tag("")
                 ForEach(model.types, id: \.self) { Text($0).tag($0) }
             }
-            .labelsHidden().fixedSize().hoverShade()
+            .labelsHidden().fixedSize().buttonBorderShape(.capsule).hoverShade()
             Picker("Journal", selection: $model.quartiles) {
                 Text("Any journal").tag(""); Text("Q1 journals").tag("Q1"); Text("Q1–Q2 journals").tag("Q1Q2")
             }
-            .labelsHidden().fixedSize().hoverShade()
+            .labelsHidden().fixedSize().buttonBorderShape(.capsule).hoverShade()
             .help("Quartiles are known only for a built-in list of major journals; others are hidden by this filter.")
+            .accessibilityHint("Quartiles are known only for a built-in list of major journals; others are hidden by this filter.")
             if model.filtering { Text("\(model.shown.count) of \(model.articles.count) shown").font(.callout).foregroundStyle(Color.soft) }
         }
         if narrow { VStack(alignment: .leading) { parts } } else { HStack(spacing: 14) { parts } }
@@ -152,6 +161,7 @@ private struct Card: View {
     @State private var open = false
     @State private var sending = false
     @Environment(\.openURL) private var openURL
+    @Environment(\.dynamicTypeSize) private var textSize
 
     private var retracted: Bool { article.retraction == "retracted" }
 
@@ -159,33 +169,42 @@ private struct Card: View {
         VStack(alignment: .leading, spacing: 9) {
             retraction
             Text(article.title).font(.title3.bold()).strikethrough(retracted).textSelection(.enabled)
+                .accessibilityAddTraits(.isHeader)
             Flow {
-                ForEach(article.types, id: \.self) { tag($0).overlay(RoundedRectangle(cornerRadius: 4).stroke(Color.inset)) }
-                if let j = article.journal { tag(j).background(Color.inset, in: .rect(cornerRadius: 4)) }
-                if let y = article.year { tag(y).background(Color.inset, in: .rect(cornerRadius: 4)) }
-                if let q = article.quartile { tag(q).foregroundStyle(quartileColour).background(quartileColour.opacity(0.14), in: .rect(cornerRadius: 4)) }
-                if let c = article.citedBy { tag("Cited: \(c)").background(Color.inset, in: .rect(cornerRadius: 4)) }
+                ForEach(article.types, id: \.self) { badge($0) }
+                if let j = article.journal { badge(j).accessibilityLabel("Journal: \(j)") }
+                if let y = article.year { badge(y).accessibilityLabel("Published \(y)") }
+                if let q = article.quartile { badge(q, quartileColour).accessibilityLabel("Journal quartile \(q.dropFirst())") }
+                if let c = article.citedBy { badge("Cited: \(c)").accessibilityLabel("Cited by \(c)") }
             }
             .font(.callout).foregroundStyle(Color.soft)
             if let authors = article.authors { Text(authors).font(.callout).foregroundStyle(Color.soft) }
             if let summary = article.oneliner {
                 Label { Text("AI summary: \(summary)").italic() } icon: { Image("medsearch.brain") }
-                    .font(.callout).foregroundStyle(Color.ai).textSelection(.enabled)
+                    .font(.callout).foregroundStyle(Color.aiInk).textSelection(.enabled)
                     .padding(.horizontal, 12).padding(.vertical, 6)
-                    .background(Color.aiTint, in: .rect(cornerRadius: 6))
+                    .background(Color.aiTint, in: .rect(cornerRadius: 18))
                     .help("Written by AI from the abstract. It can be wrong: check the paper.")
             }
             if let abstract = article.abstract {
                 Text(abstract).lineLimit(open ? nil : 3).lineSpacing(3).textSelection(.enabled)
                 Button(open ? "Show less" : "Show more", systemImage: open ? "chevron.up" : "chevron.down") { open.toggle() }
-                    .buttonStyle(ShadedPlain(shape: RoundedRectangle(cornerRadius: 6), reach: 5)).foregroundStyle(Color.soft).padding(.vertical, 5)
+                    .buttonStyle(ShadedPlain(shape: Capsule(), reach: 5)).foregroundStyle(Color.soft).padding(.vertical, 5)
             } else if let note = article.abstractNote { Text(note).font(.footnote).italic().foregroundStyle(Color.soft) }
             if narrow { Flow { links; actions } } else { HStack(alignment: .top) { Flow { links }; Spacer(minLength: 12); HStack { actions } } }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        // A paper is one stop in VoiceOver's list, entered to reach its parts.
+        .accessibilityElement(children: .contain)
     }
 
-    private func tag(_ s: String) -> some View { Text(s).lineLimit(1).padding(.horizontal, 7).padding(.vertical, 3) }
+    /// As the buttons: a glass capsule, washed with its colour when it has one.
+    private func badge(_ s: String, _ colour: Color? = nil) -> some View {
+        Text(s).lineLimit(textSize.isAccessibilitySize ? 3 : 1).padding(.horizontal, 10).padding(.vertical, 3)
+            .foregroundStyle(colour ?? Color.soft)
+            .background(Capsule().fill((colour ?? .clear).opacity(0.13)))
+            .glassEffect(.regular, in: .capsule)
+    }
     private var quartileColour: Color { [1: Color.sage, 2: .sage, 3: .caramel][article.quartileNumber ?? 0] ?? .soft }
 
     private func page(_ label: String, _ icon: String, _ link: String?) -> some View {
@@ -230,7 +249,7 @@ private struct Card: View {
                         ForEach(article.scihub.dropFirst(), id: \.self) { m in if let url = m.web { Button(url.host() ?? m) { open(url) } } }
                     }
                 } primaryAction: { open(first) }
-                .fixedSize().hoverShade()
+                .fixedSize().buttonBorderShape(.capsule).hoverShade()
             } else { Button("Sci-Hub") { open(first) } }
         }
     }
@@ -238,12 +257,12 @@ private struct Card: View {
     @ViewBuilder private var actions: some View {
         Group {
             if article.doi != nil { Button("Citations", systemImage: "point.3.connected.trianglepath.dotted") { model.sheet = .citations(article) }.tint(.sage) }
-            Button { model.sheet = .explain(article) } label: { Label("Explain", image: "medsearch.brain") }.tint(.ai)
+            Button { model.sheet = .explain(article) } label: { Label("Explain", image: "medsearch.brain").foregroundStyle(Color.aiInk) }.tint(.ai)
             Button(sending ? "Sending…" : "Zotero", systemImage: "square.and.arrow.down") {
                 sending = true
                 Task { _ = await model.sendToZotero(article); sending = false }
             }
-            .tint(.primary).disabled(sending).help("Save to Zotero")
+            .tint(.primary).disabled(sending).help("Save to Zotero").accessibilityHint("Saves this paper to Zotero")
         }
         .buttonStyle(.shaded).fixedSize()
     }
@@ -252,7 +271,7 @@ private struct Card: View {
         if retracted {
             Label("\(Text("Retracted.").bold()) This paper has been retracted; do not rely on its findings.", systemImage: "exclamationmark.octagon.fill").foregroundStyle(Color.retract)
         } else if article.retraction == "concern" {
-            Label("\(Text("Expression of concern.").bold()) The journal has published a concern about this paper.", systemImage: "exclamationmark.triangle.fill").foregroundStyle(Color.caramel)
+            Label("\(Text("Expression of concern.").bold()) The journal has published a concern about this paper.", systemImage: "exclamationmark.triangle.fill").foregroundStyle(Color.caramelDeep)
         }
     }
 }

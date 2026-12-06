@@ -22,26 +22,27 @@ from pathlib import Path
 
 import llm_inapp
 
+# kv: memory per token of text, in bytes. Qwen3.5 keeps it in 8 of its 32 layers, Qwen3 in all of them.
 # Qwen publishes no GGUF files for Qwen3.5: they come from llama.cpp's makers (ggml-org) and Unsloth.
 MODELS = [
     {"id": "qwen35-4b", "name": "Qwen3.5 4B", "ram": 8, "repo": "ggml-org/Qwen3.5-4B-GGUF",
      "revision": "8d43d974efc48399cb58957ad49c8b26bf5a109c", "file": "Qwen3.5-4B-Q4_K_M.gguf",
-     "size": 3032091584, "sha256": "217002fa8008ef4fc6d548353a3aebef055a96e6ff8e0e2c0953ef8254a89c14"},
+     "size": 3032091584, "sha256": "217002fa8008ef4fc6d548353a3aebef055a96e6ff8e0e2c0953ef8254a89c14", "kv": 32768},
     {"id": "qwen35-9b", "name": "Qwen3.5 9B", "ram": 16, "repo": "unsloth/Qwen3.5-9B-GGUF",
      "revision": "3885219b6810b007914f3a7950a8d1b469d598a5", "file": "Qwen3.5-9B-Q4_K_M.gguf",
-     "size": 5680522464, "sha256": "03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8"},
+     "size": 5680522464, "sha256": "03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8", "kv": 32768},
     {"id": "qwen3-14b", "name": "Qwen3 14B", "ram": 32, "repo": "Qwen/Qwen3-14B-GGUF",
      "revision": "530227a7d994db8eca5ab5ced2fb692b614357fd", "file": "Qwen3-14B-Q4_K_M.gguf",
-     "size": 9001752960, "sha256": "500a8806e85ee9c83f3ae08420295592451379b4f8cf2d0f41c15dffeb6b81f0"},
+     "size": 9001752960, "sha256": "500a8806e85ee9c83f3ae08420295592451379b4f8cf2d0f41c15dffeb6b81f0", "kv": 163840},
 ]
 # No longer offered: kept for whoever has one downloaded, until they delete it.
 RETIRED = [
     {"id": "qwen3-4b", "name": "Qwen3 4B", "ram": 8, "repo": "Qwen/Qwen3-4B-GGUF",
      "revision": "bc640142c66e1fdd12af0bd68f40445458f3869b", "file": "Qwen3-4B-Q4_K_M.gguf",
-     "size": 2497280256, "sha256": "7485fe6f11af29433bc51cab58009521f205840f5b4ae3a32fa7f92e8534fdf5"},
+     "size": 2497280256, "sha256": "7485fe6f11af29433bc51cab58009521f205840f5b4ae3a32fa7f92e8534fdf5", "kv": 147456},
     {"id": "qwen3-8b", "name": "Qwen3 8B", "ram": 16, "repo": "Qwen/Qwen3-8B-GGUF",
      "revision": "7c41481f57cb95916b40956ab2f0b139b296d974", "file": "Qwen3-8B-Q4_K_M.gguf",
-     "size": 5027783488, "sha256": "d98cdcbd03e17ce47681435b5150e34c1417f50b5c0019dd560e4882c5745785"},
+     "size": 5027783488, "sha256": "d98cdcbd03e17ce47681435b5150e34c1417f50b5c0019dd560e4882c5745785", "kv": 147456},
 ]
 _BY_ID = {m["id"]: m for m in MODELS + RETIRED}
 
@@ -50,6 +51,8 @@ _START_TIMEOUT = 180
 _WINDOWS = sys.platform == "win32"
 _IOS = sys.platform == "ios"
 _IOS_ROOM = 1_500_000_000   # bytes beside the model file: its working memory, and MedSearch's
+_IOS_WORK = 1_000_000_000   # bytes beside the model and its text: llama.cpp's working memory, and MedSearch's
+_CONTEXTS = (32768, 16384, 8192)
 _BINARY_NAME = "llama-server.exe" if _WINDOWS else "llama-server"
 
 # Everything may run as usual except reaching another computer.
@@ -126,10 +129,16 @@ def recommended():
 
 
 def _context_size(model_id):
+    """The most text the model can hold at once, as its memory per token and this device allow."""
+    m = _BY_ID[model_id]
     if _IOS:
         left = llm_inapp.memory_left()
-        return 16384 if left and left - _BY_ID[model_id]["size"] >= 2 * _IOS_ROOM else 8192
-    return 16384 if memory_gb() >= 12 else 8192
+        # iOS doesn't count the model file, read from storage, as the app's memory: only what is
+        # made beside it (measured on an iPhone Air: 3.46 GB left before Qwen3.5 4B with 8192, 3.00 after).
+        room = left - _IOS_WORK if left else 0
+    else:
+        room = memory_gb() * 2**30 // 2 - m["size"]     # the other half is the computer's own
+    return next((n for n in _CONTEXTS if n * m["kv"] <= room), _CONTEXTS[-1])
 
 
 def path_of(model_id):
@@ -329,11 +338,18 @@ def ensure(model_id):
 def _start_inapp(model_id):
     """iOS starts no programs: the model runs inside MedSearch, behind the same kind of address."""
     global _proc, _base, _key, _model, _ctx
-    key, ctx = secrets.token_hex(24), _context_size(model_id)
+    key, ctx, left = secrets.token_hex(24), _context_size(model_id), llm_inapp.memory_left()
+    # As llama-server's own log on a computer: what the model was given, for when it reads too little.
+    with contextlib.suppress(OSError), open(_dir / "runner.log", "a") as log:
+        log.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} {model_id}: {ctx} tokens of text, "
+                  f"{(left or 0) / 1e9:.2f} GB left to MedSearch before loading\n")
     try:
         _proc = llm_inapp.Server(path_of(model_id), ctx, key, model_id)
     except RuntimeError as e:
         raise RuntimeError(f"The model couldn't start. {e} Pick a smaller one in Settings.") from None
+    with contextlib.suppress(OSError), open(_dir / "runner.log", "a") as log:
+        log.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} {model_id}: loaded, "
+                  f"{(llm_inapp.memory_left() or 0) / 1e9:.2f} GB left\n")
     _base, _key, _model, _ctx = f"http://127.0.0.1:{_proc.port}", key, model_id, ctx
     return _base
 

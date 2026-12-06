@@ -76,7 +76,7 @@ def test_on_ios_what_the_app_may_use_picks_the_model(monkeypatch, left, best):
     assert R.recommended() == best
 
 
-@pytest.mark.parametrize("left, ctx", [(6 * GB, 16384), (2 * GB, 8192), (None, 8192)])
+@pytest.mark.parametrize("left, ctx", [(int(3.46e9), 32768), (int(1.6e9), 16384), (2 ** 29, 8192), (None, 8192)])
 def test_on_ios_the_context_is_what_memory_allows(ios, monkeypatch, left, ctx):
     monkeypatch.setattr(L, "memory_left", lambda: left)
     R.ensure("tiny")

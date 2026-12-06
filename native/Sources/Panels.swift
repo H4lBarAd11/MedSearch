@@ -7,11 +7,22 @@ private extension View {
             #if os(macOS)
             .frame(width: width, height: height)
             #else
-            .frame(minWidth: width, minHeight: height)
+            .modifier(PanelSize(width: width, height: height))
             #endif
             .presentationDetents([.medium, .large])
     }
 }
+
+#if os(iOS)
+/// The width a popover needs on an iPad; on a phone, the screen's: Display Zoom leaves 320 points.
+private struct PanelSize: ViewModifier {
+    let width, height: CGFloat
+    @Environment(\.horizontalSizeClass) private var size
+    func body(content: Content) -> some View {
+        content.frame(minWidth: size == .compact ? nil : width, minHeight: height)
+    }
+}
+#endif
 
 struct SourcesPanel: View {
     @Bindable var model: SearchModel
@@ -24,7 +35,7 @@ struct SourcesPanel: View {
                             Text(s.name)
                             Spacer()
                             Text(s.setting == nil ? "Free" : model.usable(s) ? "Available" : "API required")
-                                .font(.footnote).foregroundStyle(model.usable(s) ? Color.sage : Color.caramel)
+                                .font(.footnote).foregroundStyle(model.usable(s) ? Color.sage : Color.caramelDeep)
                         }
                     }
                 }
@@ -52,7 +63,7 @@ struct OptionsPanel: View {
                 TextField("From year", text: $model.yearFrom, prompt: Text("e.g. 2018"))
                 TextField("To year", text: $model.yearTo, prompt: Text("e.g. 2024"))
                 Stepper("Results per source: \(model.perSource)", value: $model.perSource, in: 1...50)
-                Picker("Order", selection: $model.newestFirst) { Text("Relevance").tag(false); Text("Recent").tag(true) }.pickerStyle(.segmented)
+                Pills("Order", selection: $model.newestFirst, [(false, "Relevance"), (true, "Recent")], labelled: true)
                 Toggle(isOn: $model.strict) {
                     Text("Strict")
                     Text(model.isPower ? "Advanced syntax: runs as typed"
@@ -65,7 +76,7 @@ struct OptionsPanel: View {
                 ForEach(model.languages, id: \.self) { c in
                     LabeledContent(model.languageName(c)) {
                         Button("Remove \(model.languageName(c))", systemImage: "xmark") { model.setLanguages(model.languages.filter { $0 != c }) }
-                            .labelStyle(.iconOnly).buttonStyle(.shadedText)
+                            .labelStyle(.iconOnly).buttonStyle(.shadedText).touchTarget()
                     }
                 }
                 Picker(model.languages.isEmpty ? "Any language" : "Add another", selection: Binding(get: { "" }, set: { if !$0.isEmpty { model.addLanguage($0) } })) {
@@ -124,7 +135,7 @@ private struct PersonField: View {
         Section(title) {
             HStack {
                 TextField(title, text: $text, prompt: Text(prompt)).labelsHidden().autocorrectionDisabled()
-                if person != nil { Button("Clear \(title.lowercased())", systemImage: "xmark.circle.fill") { text = ""; person = nil; found = []; note = nil }.labelStyle(.iconOnly).buttonStyle(.shadedText) }
+                if person != nil { Button("Clear \(title.lowercased())", systemImage: "xmark.circle.fill") { text = ""; person = nil; found = []; note = nil }.labelStyle(.iconOnly).buttonStyle(.shadedText).touchTarget() }
             }
             if let p = person, p.picked { Label(p.hint ?? "Picked from OpenAlex", systemImage: "checkmark").font(.footnote).foregroundStyle(Color.sage) }
             if let note { Text(note).font(.footnote).foregroundStyle(Color.soft) }
@@ -190,7 +201,7 @@ struct HistoryPanel: View {
                     .frame(maxWidth: .infinity, alignment: .leading).contentShape(.rect)
             }
             .buttonStyle(.shadedRow)
-            Button(label, systemImage: "xmark", action: delete).labelStyle(.iconOnly).buttonStyle(.shadedText)
+            Button(label, systemImage: "xmark", action: delete).labelStyle(.iconOnly).buttonStyle(.shadedText).touchTarget()
         }
     }
 }
@@ -254,7 +265,7 @@ struct AIPanel: View {
                 }
             } header: { Text("AI features") } footer: {
                 VStack(alignment: .leading, spacing: 4) {
-                    if !model.hasAIKey { Text(model.aiNeeds).foregroundStyle(Color.caramel) }
+                    if !model.hasAIKey { Text(model.aiNeeds).foregroundStyle(Color.caramelDeep) }
                     Text("AI answers can be wrong or leave things out. Check them against the papers. They are not medical advice.").foregroundStyle(Color.soft)
                 }
                 .font(.footnote)

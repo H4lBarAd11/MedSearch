@@ -127,7 +127,11 @@ final class SearchModel {
         }
     }
 
+    /// Spoken too: VoiceOver doesn't read a note that comes and goes on its own.
+    func announce(_ text: String) { AccessibilityNotification.Announcement(text).post() }
+
     func say(_ text: String) {
+        announce(text)
         toast = text
         toastTask?.cancel()
         toastTask = Task { try? await Task.sleep(for: .seconds(3)); if !Task.isCancelled { toast = nil } }
@@ -382,6 +386,7 @@ final class SearchModel {
             let n = articles.count
             if failed { return }
             status = "Found \(n) unique article\(n == 1 ? "" : "s")"
+            announce(status)
             if s.newestFirst {
                 for i in groups.indices {
                     groups[i].ids.sort { (year($0), $1) > (year($1), $0) }
@@ -416,6 +421,12 @@ final class SearchModel {
     }
 
     // ── Saved and recent searches ──
+    func export() {
+        if articles.isEmpty { fail("No articles to export.") }
+        else if shown.isEmpty { fail("The filters hide every result. Change them to export something.", "Nothing to export") }
+        else { sheet = .export }
+    }
+
     func saveSearch() {
         guard let s = lastSearch else { fail("Run a search first."); return }
         notice = Notice(title: "Name this saved search", ok: "Save", asks: true, field: s.described) { name in
@@ -544,7 +555,7 @@ final class SearchModel {
                 synthesising = false
                 fail(error.localizedDescription, "Couldn’t write the synthesis")
             }
-            if !Task.isCancelled { synthesising = false }
+            if !Task.isCancelled { synthesising = false; announce("The synthesis is written.") }
         }
     }
 
@@ -591,7 +602,7 @@ final class SearchModel {
                 if Task.isCancelled { return }
                 fail(error.localizedDescription, "The assistant couldn’t answer")
             }
-            if !Task.isCancelled { thinking = false }
+            if !Task.isCancelled { thinking = false; announce("The assistant has answered.") }
         }
     }
 }

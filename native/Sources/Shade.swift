@@ -53,9 +53,41 @@ struct Shaded<S: Shape>: PrimitiveButtonStyle {
     }
 }
 
-extension PrimitiveButtonStyle where Self == Shaded<RoundedRectangle> {
-    static var shaded: Self { .init(shape: .rect(cornerRadius: 6), border: .roundedRectangle(radius: 6)) }
-    static var shadedProminent: Self { .init(shape: .rect(cornerRadius: 6), border: .roundedRectangle(radius: 6), prominent: true) }
+/// Liquid Glass in a capsule, washed with the button's own colour (its tint), the words in that colour.
+/// The wash lies over clear glass: SwiftUI gives a style the tint only as something to paint with.
+struct TintedGlass: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View { Face(configuration: configuration) }
+
+    private struct Face: View {
+        let configuration: Configuration
+        @Environment(\.isEnabled) private var enabled
+        @Environment(\.controlSize) private var size
+        var body: some View {
+            let small = size == .small || size == .mini
+            configuration.label
+                .foregroundStyle(.tint)
+                .padding(.horizontal, small ? 9 : 12).padding(.vertical, small ? 3 : 5)
+                .background(Capsule().fill(.tint.opacity(0.13)))
+                .glassEffect(.regular.interactive(), in: .capsule)
+                #if os(macOS)
+                .contentShape(.capsule)
+                .modifier(Shade(shape: Capsule(), pressed: configuration.isPressed, deep: 0.1))
+                #else
+                // Apple asks for 44 points a side to touch: the capsule looks as it did, the finger has more.
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(.rect)
+                #endif
+                .opacity(enabled ? 1 : 0.4)
+        }
+    }
+}
+
+extension ButtonStyle where Self == TintedGlass {
+    static var shaded: Self { .init() }
+}
+extension PrimitiveButtonStyle where Self == GlassProminentButtonStyle {
+    /// The one action a sheet is for: the glass filled with its colour.
+    static var shadedProminent: Self { .glassProminent }
 }
 extension PrimitiveButtonStyle where Self == Shaded<Capsule> {
     static var shadedPill: Self { .init(shape: Capsule(), border: .capsule) }
@@ -81,11 +113,14 @@ struct ShadedPlain<S: Shape>: ButtonStyle {
     }
 }
 
+// Round as the glass buttons: one line's height makes a capsule of these corners, more lines a rounded box.
 extension ButtonStyle where Self == ShadedPlain<RoundedRectangle> {
     /// A whole row.
-    static var shadedRow: Self { .init(shape: .rect(cornerRadius: 8), reach: 4) }
+    static var shadedRow: Self { .init(shape: .rect(cornerRadius: 16), reach: 4) }
+}
+extension ButtonStyle where Self == ShadedPlain<Capsule> {
     /// Words or an icon alone.
-    static var shadedText: Self { .init(shape: .rect(cornerRadius: 6), reach: 5, tinted: true) }
+    static var shadedText: Self { .init(shape: Capsule(), reach: 5, tinted: true) }
 }
 
 extension View {
@@ -99,10 +134,20 @@ extension View {
     }
     @ViewBuilder func macDefaultButton() -> some View {
         #if os(macOS)
-        buttonStyle(.shadedProminent)
+        // A capsule as the rest: on a Mac the system's own is a rounded square.
+        buttonStyle(.shadedProminent).buttonBorderShape(.capsule)
         #else
         self
         #endif
     }
-    func hoverShade() -> some View { modifier(Shade(shape: RoundedRectangle(cornerRadius: 6))) }
+    /// On a touch screen, the 44 points a side Apple asks for, around a small control that keeps its look.
+    @ViewBuilder func touchTarget() -> some View {
+        #if os(iOS)
+        frame(minWidth: 44, minHeight: 44).contentShape(.rect)
+        #else
+        self
+        #endif
+    }
+
+    func hoverShade() -> some View { modifier(Shade(shape: Capsule())) }
 }

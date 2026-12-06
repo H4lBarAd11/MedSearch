@@ -10,12 +10,12 @@ struct ExplainView: View {
         SheetFrame(title: "Explain", close: { model.sheet = nil }) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
-                    Text(article.title).font(.title3.bold())
+                    Text(article.title).font(.title3.bold()).accessibilityAddTraits(.isHeader)
                     AINote()
-                    if let basis { Text(basis).font(.footnote.weight(.semibold)).foregroundStyle(Color.ai) }
+                    if let basis { Text(basis).font(.footnote.weight(.semibold)).foregroundStyle(Color.aiInk) }
                     if text.isEmpty {
                         VStack(spacing: 10) {
-                            ProgressView()
+                            ProgressView().accessibilityLabel("Explaining")
                             if model.readsFullTexts { Text("A local model can take a few minutes to read a whole paper.").font(.footnote).foregroundStyle(Color.soft) }
                         }
                         .frame(maxWidth: .infinity).padding()
@@ -33,6 +33,7 @@ struct ExplainView: View {
                     if ev["type"].string == "chunk" { text += ev["text"].string ?? "" }
                     if ev["type"].string == "error" { throw Engine.Failure(text: ev["text"].string ?? "The AI gave no answer.") }
                 }
+                model.announce("The explanation is written.")
             } catch {
                 if Task.isCancelled { return }
                 model.close(then: Notice(title: "Couldn’t explain this paper", text: error.localizedDescription))
@@ -54,7 +55,7 @@ struct SynthesisView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
                     AINote()
-                    if model.synthesis.isEmpty { ProgressView().frame(maxWidth: .infinity).padding() } else { Markdown(text: model.synthesis, cites: true) }
+                    if model.synthesis.isEmpty { ProgressView().accessibilityLabel("Writing the synthesis").frame(maxWidth: .infinity).padding() } else { Markdown(text: model.synthesis, cites: true) }
                 }
                 .padding(.horizontal, 20).padding(.bottom, 20)
             }
@@ -86,6 +87,7 @@ struct AssistantView: View {
     var snug = false
     @State private var tall: CGFloat = 0
     @Environment(\.horizontalSizeClass) private var width
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         VStack(spacing: 0) {
@@ -93,7 +95,7 @@ struct AssistantView: View {
                 VStack(alignment: .leading, spacing: 10) {
                     if model.messages.isEmpty {
                         VStack(spacing: 10) {
-                            Image("medsearch.assistant").font(.largeTitle).foregroundStyle(Color.ai)
+                            Image("medsearch.assistant").font(.largeTitle).foregroundStyle(Color.ai).accessibilityHidden(true)
                             Text("Ask me about your current search results, or any clinical question. I’ll ground answers in the papers you’ve found and cite them by number.")
                                 .multilineTextAlignment(.center).foregroundStyle(Color.soft)
                         }
@@ -101,26 +103,28 @@ struct AssistantView: View {
                     }
                     ForEach(model.messages) { m in
                         VStack(alignment: .leading, spacing: 6) {
-                            if m.mine { Text(m.text).textSelection(.enabled) } else { Markdown(text: m.text, cites: true) }
+                            // Who said it is shown by colour and side only: VoiceOver says it in words.
+                            if m.mine { Text(m.text).textSelection(.enabled).accessibilityLabel("You: \(m.text)") }
+                            else { Markdown(text: m.text, cites: true).accessibilityElement(children: .contain).accessibilityLabel("Assistant") }
                             if !m.read.isEmpty {
-                                Text("Read in full text: \(m.read.map { "[\($0)]" }.joined(separator: " "))").font(.footnote).foregroundStyle(Color.ai)
+                                Text("Read in full text: \(m.read.map { "[\($0)]" }.joined(separator: " "))").font(.footnote).foregroundStyle(Color.aiInk)
                             }
                         }
                             .padding(.horizontal, 13).padding(.vertical, 9)
-                            .background(m.mine ? Color.lensTint : Color.inset.opacity(0.7), in: .rect(cornerRadius: 14))
+                            .background(m.mine ? Color.lensTint : Color.inset.opacity(0.7), in: .rect(cornerRadius: 20))
                             .frame(maxWidth: .infinity, alignment: m.mine ? .trailing : .leading)
                     }
                     if model.thinking, model.messages.last?.mine ?? true {
-                        Label(model.readsFullTexts ? "reading and thinking…" : "thinking…", image: "medsearch.assistant").font(.callout).foregroundStyle(Color.ai)
+                        Label(model.readsFullTexts ? "reading and thinking…" : "thinking…", image: "medsearch.assistant").font(.callout).foregroundStyle(Color.aiInk)
                     }
                     if !model.suggestions.isEmpty {
-                        Text("Suggested questions").font(.footnote.weight(.semibold)).foregroundStyle(Color.soft)
+                        Text("Suggested questions").font(.footnote.weight(.semibold)).foregroundStyle(Color.soft).accessibilityAddTraits(.isHeader)
                         ForEach(model.suggestions, id: \.self) { s in
                             Button { model.ask(s) } label: {
                                 Text(s).multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading)
-                                    .padding(.horizontal, 13).padding(.vertical, 8).background(Color.lensTint, in: .rect(cornerRadius: 12)).contentShape(.rect)
+                                    .padding(.horizontal, 14).padding(.vertical, 8).background(Color.lensTint, in: .rect(cornerRadius: 18)).contentShape(.rect)
                             }
-                            .buttonStyle(ShadedPlain(shape: RoundedRectangle(cornerRadius: 12)))
+                            .buttonStyle(ShadedPlain(shape: RoundedRectangle(cornerRadius: 18)))
                         }
                     }
                 }
@@ -128,7 +132,7 @@ struct AssistantView: View {
             }
             .defaultScrollAnchor(.bottom, for: .sizeChanges)
             .onScrollGeometryChange(for: CGFloat.self, of: { $0.contentSize.height }) { _, h in
-                withAnimation(.easeOut(duration: 0.2)) { tall = h }
+                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { tall = h }
             }
             .frame(maxHeight: snug && tall > 0 ? tall : .infinity)
             AINote(patient: true).padding(.horizontal, 16).padding(.vertical, 6).frame(maxWidth: .infinity, alignment: .leading)
@@ -184,7 +188,7 @@ struct CitationsView: View {
             } else {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 16) {
-                        Text(article.title).font(.title3.bold())
+                        Text(article.title).font(.title3.bold()).accessibilityAddTraits(.isHeader)
                         if refs.isEmpty, cits.isEmpty {
                             ContentUnavailableView("No references or citing papers found", systemImage: "point.3.connected.trianglepath.dotted",
                                 description: Text("Coverage is best for articles with a Crossref DOI; very recent or niche papers may not be indexed yet."))
@@ -233,7 +237,7 @@ struct CitationsView: View {
     private func column(_ title: String, _ icon: String, _ items: [JSONValue], _ total: Int, _ none: String) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Label(title, systemImage: icon).font(.headline)
+                Label(title, systemImage: icon).font(.headline).accessibilityAddTraits(.isHeader)
                 Text("\(total) total" + (items.count < total ? ", showing \(items.count)" : "")).font(.footnote).foregroundStyle(Color.soft)
             }
             if items.isEmpty { Text(none).foregroundStyle(Color.soft) }
@@ -288,12 +292,15 @@ private struct CitationGraph: View {
             }
             .frame(height: 320)
             .accessibilityLabel("\(refs.count) references and \(cits.count) citing papers, listed below")
-            HStack(spacing: 18) {
+            // Wraps on a phone, and at large text sizes.
+            Flow {
                 key("This paper", .sage); key("References (what it cites)", .caramel); key("Cited by (what cites it)", .primary)
             }
             .font(.footnote).foregroundStyle(Color.soft)
         }
-        .padding(12).background(Color.inset.opacity(0.4), in: .rect(cornerRadius: 14))
+        .padding(12).background(Color.inset.opacity(0.4), in: .rect(cornerRadius: 22))
     }
-    private func key(_ s: String, _ c: Color) -> some View { HStack(spacing: 6) { Circle().fill(c).frame(width: 10, height: 10); Text(s) } }
+    private func key(_ s: String, _ c: Color) -> some View {
+        HStack(spacing: 6) { Circle().fill(c).frame(width: 10, height: 10).accessibilityHidden(true); Text(s) }.padding(.trailing, 10)
+    }
 }

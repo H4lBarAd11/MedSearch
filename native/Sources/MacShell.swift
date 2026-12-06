@@ -143,6 +143,7 @@ final class Shell: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if let url = Bundle.main.url(forResource: "menubar_icon", withExtension: "png"), let image = NSImage(contentsOf: url) {
             image.isTemplate = true
             image.size = NSSize(width: 18, height: 18)
+            image.accessibilityDescription = "MedSearch"
             i.button?.image = image
         } else {
             i.button?.title = "MedSearch"
@@ -289,6 +290,8 @@ final class Shell: NSObject, NSApplicationDelegate, NSMenuDelegate {
         alert.addButton(withTitle: "Search")
         alert.addButton(withTitle: "Cancel")
         let field = NSTextField(string: "")
+        field.placeholderString = "Search \(label)"
+        field.setAccessibilityLabel("Search \(label)")
         field.frame.size = NSSize(width: 320, height: field.intrinsicContentSize.height)
         alert.accessoryView = field
         alert.window.initialFirstResponder = field

@@ -111,10 +111,12 @@ struct Markdown: View {
             ForEach(Array(blocks.enumerated()), id: \.offset) { _, b in
                 switch b {
                 case .heading(let n, let s): Text(inline(s)).font(n == 1 ? .title2.bold() : n == 2 ? .title3.bold() : .headline).padding(.top, 4)
+                    .accessibilityAddTraits(.isHeader)
                 case .para(let s): Text(inline(s)).lineSpacing(3)
                 case .item(let mark, let s):
                     HStack(alignment: .firstTextBaseline, spacing: 8) { Text(mark).foregroundStyle(Color.soft).monospacedDigit(); Text(inline(s)).lineSpacing(3) }
-                case .code(let s): Text(s).font(.callout.monospaced()).padding(8).frame(maxWidth: .infinity, alignment: .leading).background(Color.inset, in: .rect(cornerRadius: 6))
+                        .accessibilityElement(children: .combine)
+                case .code(let s): Text(s).font(.callout.monospaced()).padding(8).frame(maxWidth: .infinity, alignment: .leading).background(Color.inset, in: .rect(cornerRadius: 14))
                 case .rule: Divider()
                 }
             }
@@ -154,4 +156,60 @@ struct Markdown: View {
         if let code { out.append(.code(code.joined(separator: "\n"))) }
         return out
     }
+}
+
+/// A choice of a few, side by side. On a Mac, capsules on glass, as the bottom bar: the system's segmented
+/// control keeps square corners there. On iPhone and iPad the system's, already a capsule.
+struct Pills<V: Hashable>: View {
+    let title: String
+    @Binding var selection: V
+    let options: [(V, String)]
+    var labelled = false
+    @Namespace private var lens
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    init(_ title: String, selection: Binding<V>, _ options: [(V, String)], labelled: Bool = false) {
+        self.title = title; _selection = selection; self.options = options; self.labelled = labelled
+    }
+
+    var body: some View {
+        #if os(macOS)
+        if labelled { LabeledContent(title) { row } } else { row }
+        #else
+        Picker(title, selection: $selection) { ForEach(options, id: \.0) { Text($0.1).tag($0.0) } }
+            .pickerStyle(.segmented)
+            .modifier(HideLabel(hidden: !labelled))
+        #endif
+    }
+
+    #if os(macOS)
+    private var row: some View {
+        HStack(spacing: 2) {
+            ForEach(options, id: \.0) { value, name in
+                let on = selection == value
+                Button { selection = value } label: {
+                    Text(name).fontWeight(on ? .semibold : .regular)
+                        // Ivory on sage measures 5.8:1, and dark on the lighter sage of Dark Mode more.
+                        .foregroundStyle(on ? Color.ground : Color.primary)
+                        .padding(.horizontal, 14).padding(.vertical, 4)
+                        .background { if on { Capsule().fill(Color.sage).matchedGeometryEffect(id: "lens", in: lens) } }
+                        .contentShape(.capsule)
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(on ? .isSelected : [])
+            }
+        }
+        .padding(3)
+        .glassEffect(.regular, in: .capsule)
+        .fixedSize()
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: selection)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(title)
+    }
+    #endif
+}
+
+private struct HideLabel: ViewModifier {
+    let hidden: Bool
+    func body(content: Content) -> some View { if hidden { content.labelsHidden() } else { content } }
 }

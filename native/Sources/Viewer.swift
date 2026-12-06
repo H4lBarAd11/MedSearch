@@ -65,10 +65,10 @@ struct PDFScreen: View {
 
     @ViewBuilder private var tools: some View {
         if data != nil {
-            Button("Zoom out", systemImage: "minus.magnifyingglass") { view.zoomOut(nil) }.labelStyle(.iconOnly)
+            Button("Zoom out", systemImage: "minus.magnifyingglass") { view.zoomOut(nil) }.labelStyle(.iconOnly).keyboardShortcut("-", modifiers: .command)
             Text("\(zoom)%").monospacedDigit().foregroundStyle(Color.soft)
-            Button("Zoom in", systemImage: "plus.magnifyingglass") { view.zoomIn(nil) }.labelStyle(.iconOnly)
-            Button("Fit", systemImage: "arrow.left.and.right") { view.autoScales = true }.help("Fit width")
+            Button("Zoom in", systemImage: "plus.magnifyingglass") { view.zoomIn(nil) }.labelStyle(.iconOnly).keyboardShortcut("+", modifiers: .command)
+            Button("Fit", systemImage: "arrow.left.and.right") { view.autoScales = true }.help("Fit width").keyboardShortcut("0", modifiers: .command)
             Button("Save", systemImage: "square.and.arrow.down") { if Files.ready { save() } else { pick = true } }
         }
         Button("Browser", systemImage: "arrow.up.forward.square") { leave() }.help("Open as a web page")
@@ -330,8 +330,10 @@ struct ArticlePage: View {
                     if let close { ToolbarItem(placement: .cancellationAction) { Button("Close", action: close).macButtons() } }
                     ToolbarItemGroup(placement: .primaryAction) {
                         Button("Back", systemImage: "chevron.left") { if b.back { b.web.goBack() } else { b.parent?.child = nil } }.disabled(!b.back && b.parent == nil)
+                            .keyboardShortcut("[", modifiers: .command)
                         Button("Forward", systemImage: "chevron.right") { b.web.goForward() }.disabled(!b.forward)
-                        Button("Reload", systemImage: "arrow.clockwise") { b.web.reload() }
+                            .keyboardShortcut("]", modifiers: .command)
+                        Button("Reload", systemImage: "arrow.clockwise") { b.web.reload() }.keyboardShortcut("r", modifiers: .command)
                         if let url = b.web.url, ["http", "https"].contains(url.scheme) {
                             Button("Open in the browser", systemImage: "safari") { openURL(url) }
                             ShareLink(item: url)

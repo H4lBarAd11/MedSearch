@@ -66,13 +66,14 @@ struct HelpView: View {
         NavigationStack {
             Form {
                 Section {
-                    Picker("Language", selection: $italian) { Text("English").tag(false); Text("Italiano").tag(true) }.pickerStyle(.segmented).labelsHidden()
-                    VStack(alignment: .leading, spacing: 4) { Text(g.welcome).font(.title2.bold()); Text(g.purpose).foregroundStyle(Color.soft) }
+                    Pills("Language", selection: $italian, [(false, "English"), (true, "Italiano")])
+                    VStack(alignment: .leading, spacing: 4) { Text(g.welcome).font(.title2.bold()).accessibilityAddTraits(.isHeader); Text(g.purpose).foregroundStyle(Color.soft) }
                 }
                 ForEach(g.sections, id: \.title) { s in
                     Section {
                         ForEach(Array(s.steps.enumerated()), id: \.offset) { i, step in
                             HStack(alignment: .firstTextBaseline, spacing: 10) { Text("\(i + 1)").bold().foregroundStyle(Color.sage).monospacedDigit(); Text(styled(step)) }
+                                .accessibilityElement(children: .combine)
                         }
                     } header: { Label { Text(s.title) } icon: { Image(icon: s.icon) } }
                 }
@@ -87,6 +88,9 @@ struct HelpView: View {
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button(g.start) { model.panel = nil }.macDefaultButton() } }
         }
         .sheetSize(560, 560)
+        #if os(macOS)
+        .onExitCommand { model.panel = nil }
+        #endif
         .onDisappear { if hide { model.post("/onboarding/dismiss", [:]) } }
     }
 

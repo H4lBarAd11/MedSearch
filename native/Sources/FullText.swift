@@ -38,8 +38,13 @@ extension SearchModel {
         await withTaskGroup(of: Bool.self) { group in
             for (a, url) in wanted {
                 group.addTask {
-                    guard let (bytes, type) = try? await Engine.shared.data("/pdf_proxy?free=1&url=\(url.absoluteString.queryEscaped)"), type.contains("pdf") else { return false }
-                    await FullText.keep(pdf: bytes, of: Paper(a), title: a.title, url: url)
+                    var pdf: Data?
+                    if let (bytes, type) = try? await Engine.shared.data("/pdf_proxy?free=1&url=\(url.absoluteString.queryEscaped)"), type.contains("pdf") {
+                        pdf = bytes
+                    } else {
+                        pdf = await HiddenReader.pdf(url)
+                    }
+                    if let pdf { await FullText.keep(pdf: pdf, of: Paper(a), title: a.title, url: url) }
                     return false
                 }
             }

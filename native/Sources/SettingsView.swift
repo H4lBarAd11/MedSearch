@@ -36,10 +36,8 @@ struct SettingsView: View {
         NavigationStack {
             Form {
                 Section("Appearance") {
-                    Picker("Appearance", selection: Binding(get: { model.appearance }, set: { model.setAppearance($0) })) {
-                        Text("System").tag("system"); Text("Light").tag("light"); Text("Dark").tag("dark")
-                    }
-                    .pickerStyle(.segmented).labelsHidden()
+                    Pills("Appearance", selection: Binding(get: { model.appearance }, set: { model.setAppearance($0) }),
+                          [("system", "System"), ("light", "Light"), ("dark", "Dark")])
                 }
                 ai
                 keys
@@ -106,8 +104,7 @@ struct SettingsView: View {
     // ── AI ──
     @ViewBuilder private var ai: some View {
         Section {
-            Picker("AI provider", selection: $provider) { ForEach(SearchModel.providers, id: \.0) { Text($0.1).tag($0.0) } }
-                .pickerStyle(.segmented).labelsHidden()
+            Pills("AI provider", selection: $provider, SearchModel.providers)
         } header: { Text("AI provider") } footer: {
             VStack(alignment: .leading, spacing: 4) {
                 hint("Which service the AI features use. Anthropic and OpenRouter answer online and are paid by use; Local is a free model running on a computer of yours. Your saved keys stay saved whichever you pick.")
@@ -126,11 +123,7 @@ struct SettingsView: View {
             }
         case "local" where builtin?["available"].bool ?? false:
             Section {
-                Picker("Runs in", selection: $localRuns) {
-                    Text("In MedSearch").tag("medsearch")
-                    Text("Ollama or LM Studio").tag("server")
-                }
-                .pickerStyle(.segmented).labelsHidden()
+                Pills("Runs in", selection: $localRuns, [("medsearch", "In MedSearch"), ("server", "Ollama or LM Studio")])
             } header: { Text("Runs in") }
             if localRuns == "medsearch" { builtinModels } else { server }
         case "local":
@@ -184,7 +177,9 @@ struct SettingsView: View {
                 Image(systemName: builtinModel == id ? "checkmark.circle.fill" : "circle")
                     .foregroundStyle(builtinModel == id ? Color.sage : Color.soft)
             }
-            .buttonStyle(.plain).disabled(!have).accessibilityLabel(have ? "Use this model" : "Download it first")
+            .buttonStyle(.plain).touchTarget().disabled(!have)
+            .accessibilityLabel(have ? "Use \(m["name"].string ?? "this model")" : "\(m["name"].string ?? "This model"): download it first")
+            .accessibilityAddTraits(builtinModel == id ? .isSelected : [])
             VStack(alignment: .leading, spacing: 2) {
                 Text(m["name"].string ?? "").bold()
                 #if os(iOS)
@@ -195,7 +190,7 @@ struct SettingsView: View {
                 Text("\(gb(m["size"].double ?? 0)) · for \(m["ram"].int ?? 0) GB computers" + (m["retired"].bool ? " · no longer offered" : id == builtin?["recommended"].string ? " · best for this computer" : ""))
                     .font(.footnote).foregroundStyle(Color.soft)
                 #endif
-                if d["state"].string == "error", let e = d["error"].string { Text(e).font(.footnote).foregroundStyle(Color.caramel) }
+                if d["state"].string == "error", let e = d["error"].string { Text(e).font(.footnote).foregroundStyle(Color.caramelDeep) }
             }
             Spacer()
             switch (have, d["state"].string) {
@@ -204,7 +199,7 @@ struct SettingsView: View {
                 Button("Delete") { deleting = m }.buttonStyle(.shaded)
             case (_, "downloading"?):
                 let part = (d["done"].double ?? 0) / max(1, d["total"].double ?? 1)
-                ProgressView(value: part).frame(width: 80)
+                ProgressView(value: part).frame(width: 80).accessibilityLabel("Downloading \(m["name"].string ?? "the model")")
                 Text("\(Int(part * 100))%").font(.footnote).monospacedDigit().foregroundStyle(Color.soft)
                 Button("Stop") { Task { await loadBuiltin("stop", id) } }.buttonStyle(.shaded)
             case (_, "checking"?):
@@ -241,7 +236,7 @@ struct SettingsView: View {
                     if localModels.isEmpty { Text("No model").tag("") }
                     ForEach(localModels, id: \.name) { Text($0.label).tag($0.name) }
                 }
-                if !localState.isEmpty { Text(localState).font(.footnote).foregroundStyle(Color.caramel) }
+                if !localState.isEmpty { Text(localState).font(.footnote).foregroundStyle(Color.caramelDeep) }
                 Button("Look for models") { Task { await findModels() } }
             } header: { Text("Local model") } footer: {
                 VStack(alignment: .leading, spacing: 4) {
@@ -309,6 +304,7 @@ struct SettingsView: View {
                 SecureField(title, text: Binding(get: { typed[id] ?? "" }, set: { typed[id] = $0 }), prompt: Text(shown)).labelsHidden().disabled(removing)
                 if masked != nil {
                     Button(removing ? "Keep" : "Remove") { typed[id] = ""; if removing { clear.remove(id) } else { clear.insert(id) } }.buttonStyle(.shadedText)
+                        .accessibilityLabel(removing ? "Keep the \(title)" : "Remove the \(title)")
                 }
             }
         } header: { Text(title) } footer: { hint(help) }
@@ -322,7 +318,8 @@ struct SettingsView: View {
                     Button { if l.ready { active = i } } label: {
                         Image(systemName: active == i && l.ready ? "largecircle.fill.circle" : "circle").foregroundStyle(active == i && l.ready ? Color.sage : Color.soft)
                     }
-                    .buttonStyle(ShadedPlain(shape: Circle(), reach: 3)).disabled(!l.ready).accessibilityLabel("Use \(l.label)")
+                    .buttonStyle(ShadedPlain(shape: Circle(), reach: 3)).touchTarget().disabled(!l.ready).accessibilityLabel("Use \(l.label)")
+                    .accessibilityAddTraits(active == i && l.ready ? .isSelected : [])
                     Text(l.label)
                     Spacer()
                     Text(l.ready ? "✓ ready" : "needs setup").font(.footnote).foregroundStyle(l.ready ? Color.sage : Color.soft)
@@ -332,7 +329,7 @@ struct SettingsView: View {
                             libraries.remove(at: i)
                             if i < active { active -= 1 } else if i == active { active = -1 }
                         }
-                        .labelStyle(.iconOnly).buttonStyle(.shadedText)
+                        .labelStyle(.iconOnly).buttonStyle(.shadedText).touchTarget()
                     }
                 }
             }
@@ -361,7 +358,7 @@ struct SettingsView: View {
                 HStack {
                     VStack(alignment: .leading) { Text(r.name); Text(r.url).font(.footnote).foregroundStyle(Color.soft).lineLimit(1).truncationMode(.middle) }
                     Spacer()
-                    Button("Remove \(r.name)", systemImage: "xmark") { own.removeAll { $0.id == r.id } }.labelStyle(.iconOnly).buttonStyle(.shadedText)
+                    Button("Remove \(r.name)", systemImage: "xmark") { own.removeAll { $0.id == r.id } }.labelStyle(.iconOnly).buttonStyle(.shadedText).touchTarget()
                 }
             }
             TextField("Name", text: $resourceName, prompt: Text("e.g. Thieme MedOne"))
