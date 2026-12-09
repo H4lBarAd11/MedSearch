@@ -28,6 +28,9 @@ struct MedSearchApp: App {
             SearchView(model: model)
                 .tint(.sage)
                 .task {
+                    #if os(iOS)
+                    Writing.watch()
+                    #endif
                     await model.start()
                     #if os(macOS)
                     // As the web-page app is started: --query, and --source for its database.

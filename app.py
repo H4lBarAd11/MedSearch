@@ -5505,8 +5505,9 @@ def uninstall():
         _set_open_at_login(False)
     except Exception:
         pass
+    # Installed with the password, removed with it: else a launcher of a deleted app stays on the PATH.
     with contextlib.suppress(Exception):
-        _command_remove(ask=False)
+        _command_remove(ask=True)
     threading.Thread(target=_uninstall_and_exit, args=(plan,), daemon=True).start()
     return jsonify({"ok": True})
 

@@ -81,7 +81,8 @@ int MSRunCommandLine(NSString *home, NSArray<NSString *> *paths, NSString *dataD
     }
     PyObject *list = PyList_New(0);
     for (NSString *arg in args) {
-        PyObject *item = PyUnicode_DecodeFSDefault(arg.fileSystemRepresentation);
+        // Not fileSystemRepresentation: it decomposes accents, so "Università" stops matching.
+        PyObject *item = PyUnicode_FromString(arg.UTF8String);
         if (item) PyList_Append(list, item);
         Py_XDECREF(item);
     }

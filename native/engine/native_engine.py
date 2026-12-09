@@ -34,7 +34,13 @@ def command_line(data_dir, args):
     except SystemExit as e:
         return e.code if isinstance(e.code, int) else 1
     finally:
-        # The app exits without Python's shutdown, which would flush them.
+        # The app exits without Python's shutdown: no atexit, so the built-in model is stopped here.
+        engine = sys.modules.get("app")
+        if engine is not None:
+            try:
+                engine.runner.stop()
+            except Exception:
+                pass
         for stream in (cli.OUT, cli.ERR):
             try:
                 stream.flush()

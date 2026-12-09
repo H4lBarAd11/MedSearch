@@ -390,3 +390,51 @@ def test_results_with_any_letters_are_kept(monkeypatch, tmp_path):
     cli.save_state(state)
     assert (tmp_path / "cli_last.json").read_bytes().decode("utf-8").count("\u03b2") == 1
     assert cli.load_state() == state
+
+
+def test_a_search_without_language_uses_the_apps_languages(term, monkeypatch):
+    fake_sources(monkeypatch, PAPERS)
+    monkeypatch.setitem(A.CONFIG, "languages", ["it"])
+    sent = []
+    monkeypatch.setattr(cli, "run_search", lambda ctx, body, *a, **k: sent.append(body) or 0)
+    term("search", "glioma", "-s", "pubmed")
+    term("search", "glioma", "-s", "pubmed", "--language", "")
+    assert sent[0]["languages"] == ["it"] and sent[1]["languages"] == []
+
+
+def test_the_app_is_started_once_per_run_when_its_browser_never_gets_ready(monkeypatch):
+    monkeypatch.setattr(sys, "platform", "darwin")
+    monkeypatch.delenv("MEDSEARCH_CLI_ALONE", raising=False)
+    launched = []
+    monkeypatch.setattr(cli, "_can_launch_app", lambda: True)
+    monkeypatch.setattr(cli, "_launch_app", lambda: launched.append(1))
+    monkeypatch.setattr(cli, "note", lambda *a: None)
+    monkeypatch.setattr(cli.time, "sleep", lambda s: None)
+    link = cli.AppLink()
+    monkeypatch.setattr(link, "_ready", lambda: False)
+    assert link.available(launch=True) is False
+    assert link.available(launch=True) is False
+    assert launched == [1]
+
+
+def test_a_shell_with_its_own_engine_moves_to_an_app_opened_since(monkeypatch):
+    ctx = cli.Context()
+    ctx._engine = type("Own", (), {"shared": False})()
+    ctx.restored = True
+    monkeypatch.setattr(cli, "_running_app", lambda even_alone=False: None)
+    ctx.follow_app()
+    assert ctx._engine is not None
+    monkeypatch.setattr(cli, "_running_app", lambda even_alone=False: (5000, "t"))
+    ctx.follow_app()
+    assert ctx._engine is None and ctx.restored is False
+
+
+def test_uninstalling_asks_for_the_password_to_remove_the_command(client, auth, monkeypatch):
+    asked = []
+    monkeypatch.setattr(A, "_install_kind", lambda: "mac_native")
+    monkeypatch.setattr(A, "_uninstall_plan", lambda kind: None)
+    monkeypatch.setattr(A, "_set_open_at_login", lambda on: None)
+    monkeypatch.setattr(A, "_command_remove", lambda ask=True: asked.append(ask))
+    monkeypatch.setattr(A, "_uninstall_and_exit", lambda plan: None)
+    assert client.post("/uninstall", headers=auth, base_url=BASE).get_json()["ok"]
+    assert asked == [True]

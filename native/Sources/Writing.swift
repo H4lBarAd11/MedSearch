@@ -73,8 +73,10 @@ final class Writing {
         self.task = task
         task.progress.totalUnitCount = 100
         task.progress.completedUnitCount = min(90, 10 + pieces / 8)
-        task.expirationHandler = { [weak self] in
+        task.expirationHandler = { [weak self, weak task] in
             // Stopped from the lock screen, or by iOS: the answer goes on only while MedSearch is on the screen.
+            // iOS ends an app that doesn't complete an expired task.
+            task?.setTaskCompleted(success: false)
             Task { @MainActor in self?.task = nil }
         }
         if UIApplication.shared.applicationState == .background { say(paused: Self.builtInWriting) }
@@ -95,7 +97,8 @@ final class Writing {
 
     private static var watching = false
 
-    private static func watch() {
+    /// From launch: the built-in model's one-line summaries need the pause too, before any answer is written.
+    static func watch() {
         guard !watching else { return }
         watching = true
         let centre = NotificationCenter.default

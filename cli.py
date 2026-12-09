@@ -2,18 +2,19 @@
 """MedSearch in a terminal: one command at a time, or a shell when run with none."""
 import argparse
 import base64
-import concurrent.futures
 import contextlib
 import getpass
 import io
 import json
 import os
+import queue
 import re
 import shlex
 import shutil
 import subprocess
 import sys
 import textwrap
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -243,6 +244,7 @@ class AppLink:
     def __init__(self):
         self.port = self.token = None
         self.checked = False
+        self.launch_failed = False
 
     def _post(self, path, body, timeout):
         req = urllib.request.Request(f"http://127.0.0.1:{self.port}{path}", data=json.dumps(body).encode(),
@@ -274,7 +276,8 @@ class AppLink:
         if self._ready():
             self.checked = True
             return True
-        if not launch or not _can_launch_app():
+        # Once per run: a browser that never got ready would cost half a minute for every PDF.
+        if not launch or self.launch_failed or not _can_launch_app():
             return False
         note(LOOK.dim("  starting MedSearch in the background…"))
         _launch_app()
@@ -283,6 +286,7 @@ class AppLink:
             if self._ready():
                 self.checked = True
                 return True
+        self.launch_failed = True
         return False
 
     def fetch(self, url, title, show=False):
@@ -357,6 +361,13 @@ class Context:
         if self._engine is None:
             self._engine = Engine()
         return self._engine
+
+    def follow_app(self):
+        """Move to a MedSearch opened since: two engines would each save their own settings over the other's."""
+        e = self._engine
+        if e is not None and not e.shared and _running_app():
+            self._engine = None
+            self.restored = False
 
     def articles(self):
         return self.state.get("articles") or []
@@ -551,6 +562,8 @@ def cmd_search(ctx, a):
     if not a.query and not a.author and not a.institution:
         raise Failed("Search for what? medsearch search \"glioblastoma temozolomide\"")
     body = search_body(a, sources_for(ctx, a.sources))
+    if a.language is None:
+        body["languages"] = ctx.engine.get("/sources/list").get("languages") or []
     return run_search(ctx, body, a.json, a.abstracts)
 
 
@@ -744,10 +757,25 @@ def read_full_texts(ctx, body):
                                           "title": arts[i].get("title") or "", "url": url})
     if wanted:
         note(LOOK.dim(f"  reading {len(wanted)} full text{'s' if len(wanted) > 1 else ''}…"))
-        pool = concurrent.futures.ThreadPoolExecutor(max_workers=4)
-        # A slow site must not hold up the answer.
-        concurrent.futures.wait([pool.submit(one, w) for w in wanted], timeout=45)
-        pool.shutdown(wait=False, cancel_futures=True)
+        todo = queue.Queue()
+        for w in wanted:
+            todo.put(w)
+
+        def worker():
+            while True:
+                try:
+                    w = todo.get_nowait()
+                except queue.Empty:
+                    return
+                with contextlib.suppress(Exception):
+                    one(w)
+        # Daemons: a pool's threads are joined at exit, so a slow site would hold the prompt after the answer.
+        workers = [threading.Thread(target=worker, daemon=True) for _ in range(min(4, len(wanted)))]
+        for t in workers:
+            t.start()
+        end = time.monotonic() + 45
+        for t in workers:
+            t.join(max(0, end - time.monotonic()))
 
 
 def cmd_cites(ctx, a):
@@ -1225,6 +1253,7 @@ def shell(ctx, parser):
         if words[0] not in commands and not words[0].startswith("-"):
             # A question mark ends a question: ask; anything else is searched.
             words = ["ask", line] if line.endswith("?") and ctx.articles() else ["search", line]
+        ctx.follow_app()
         run(ctx, parser, words)
 
 

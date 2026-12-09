@@ -12,6 +12,8 @@ final class HiddenReader: NSObject, WKNavigationDelegate, WKDownloadDelegate {
     private var file: URL?
     private var followed = false
     private var submitted = false
+    /// Set before the offer: two quick page loads must not both send the password.
+    private var offering = false
 
     static func pdf(_ url: URL, within seconds: Double = 30) async -> Data? {
         let reader = HiddenReader()
@@ -66,7 +68,13 @@ final class HiddenReader: NSObject, WKNavigationDelegate, WKDownloadDelegate {
     func webView(_ w: WKWebView, didFinish n: WKNavigation?) {
         #if os(macOS)
         // A library's sign-in page: the remembered sign-in, as the article window fills it in.
-        if let url = w.url, !submitted { Task { if await LibrarySignIn.offer(w, url, submit: true) { submitted = true } } }
+        if let url = w.url, !submitted, !offering {
+            offering = true
+            Task {
+                if await LibrarySignIn.offer(w, url, submit: true) { submitted = true }
+                offering = false
+            }
+        }
         #endif
         guard !followed else { return }
         Task {
