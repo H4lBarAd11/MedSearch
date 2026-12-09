@@ -73,7 +73,8 @@ def _safe_console():
         import faulthandler
         import logging
         logging.getLogger("werkzeug").setLevel(logging.WARNING)
-        print(f"\n── MedSearch starting, {datetime.now():%Y-%m-%d %H:%M:%S} ──", file=log)
+        cli = sys.argv[1:2] == ["--cli"] or Path(sys.executable).stem.lower() == "medsearch-cli"
+        print(f"\n── MedSearch {'command line ' if cli else ''}starting, {datetime.now():%Y-%m-%d %H:%M:%S} ──", file=log)
         # A crash below Python (.NET under pywebview) leaves no traceback of its own.
         try:
             faulthandler.enable(file=log, all_threads=True)

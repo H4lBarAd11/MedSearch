@@ -328,7 +328,7 @@ def pdf_text(data):
 
 def load_state():
     try:
-        s = json.loads(state_file().read_text())
+        s = json.loads(state_file().read_text(encoding="utf-8"))
         return s if isinstance(s, dict) else {}
     except (OSError, ValueError):
         return {}
@@ -339,7 +339,8 @@ def save_state(state):
     folder.mkdir(parents=True, exist_ok=True)
     tmp = state_file().with_name("cli_last.json.tmp")
     tmp.unlink(missing_ok=True)
-    with os.fdopen(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as f:
+    # Never the system's encoding: Windows' cp1252 can't hold every abstract.
+    with os.fdopen(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="utf-8") as f:
         json.dump(state, f, ensure_ascii=False, default=str)
     os.replace(tmp, state_file())
 

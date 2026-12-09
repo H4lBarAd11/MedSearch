@@ -48,6 +48,8 @@ A.http_get = lambda *a, **k: (None, 0)
 A.CONFIG["onboarding_seen"] = True
 A._install_kind = lambda: "mac_app"
 A._release_published = lambda version: True
+# On macOS 26 the move to the native app would be offered in the same dialog these checks watch.
+A._native_capable = lambda: False
 
 # Never the real update: it downloads a Release and replaces an app.
 update = {"works": False, "asked": 0}

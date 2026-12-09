@@ -382,3 +382,11 @@ def test_the_ai_reads_the_free_pdfs_it_asks_for(term, monkeypatch):
 
 def test_pdf_text_is_empty_for_what_is_not_a_pdf():
     assert cli.pdf_text(b"<html>nope</html>") == ""
+
+
+def test_results_with_any_letters_are_kept(monkeypatch, tmp_path):
+    monkeypatch.setattr(cli, "data_dir", lambda: tmp_path)
+    state = {"articles": [{"title": "Su\u2009v\u00e0 \u2014 \u03b2-amyloid \u4e2d"}]}
+    cli.save_state(state)
+    assert (tmp_path / "cli_last.json").read_bytes().decode("utf-8").count("\u03b2") == 1
+    assert cli.load_state() == state
