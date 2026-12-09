@@ -22,14 +22,14 @@ if RUNNER.exists():
 if WINDOWS:
     datas.append((str(ROOT / "icon.ico"), "."))
     # PyInstaller does not see imports inside functions.
-    hidden = ["tray", "splash_win", "webview.platforms.winforms",
+    hidden = ["cli", "pypdf", "tray", "splash_win", "webview.platforms.winforms",
               "webview.platforms.edgechromium",
               # The ARM build starts .NET itself (app.py, _start_dotnet_on_arm).
               "pythonnet", "clr_loader", "clr_loader.hostfxr"]
 else:
     datas.append((str(ROOT / "menubar_icon.png"), "."))
     # PyInstaller does not see imports inside functions.
-    hidden = ["statusbar", "splash", "webview.platforms.cocoa"]
+    hidden = ["cli", "pypdf", "statusbar", "splash", "webview.platforms.cocoa"]
 
 a = Analysis(
     [str(ROOT / "app.py")],
@@ -55,7 +55,21 @@ exe = EXE(
     target_arch=os.environ.get("MEDSEARCH_TARGET_ARCH") or None,
     icon=str(ROOT / "icon.ico") if WINDOWS else None,
 )
-coll = COLLECT(exe, a.binaries, a.datas, name="MedSearch", upx=False)
+# `medsearch` in a terminal: a windowed program has no console to print to. On a Mac, MedSearch --cli.
+programs = [exe]
+if WINDOWS:
+    programs.append(EXE(
+        pyz,
+        a.scripts,
+        [],
+        exclude_binaries=True,
+        name="medsearch-cli",
+        console=True,
+        upx=False,
+        target_arch=os.environ.get("MEDSEARCH_TARGET_ARCH") or None,
+        icon=str(ROOT / "icon.ico"),
+    ))
+coll = COLLECT(*programs, a.binaries, a.datas, name="MedSearch", upx=False)
 
 if not WINDOWS:
     app = BUNDLE(

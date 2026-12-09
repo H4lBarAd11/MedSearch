@@ -207,6 +207,39 @@ A new version is released by raising `VERSION`, with its lines added to `CHANGEL
 pushing: GitHub then tests the installers, installs and starts each, and publishes them
 as a release.
 
+## Command line
+
+MedSearch also works from a terminal. In *Settings ▸ Command line*, **Install** puts a
+`medsearch` command on your PATH: in `/usr/local/bin` on a Mac (macOS may ask for your
+password), and in your own PATH on Windows (open a new terminal afterwards). It runs the
+installed app itself, so it uses the same keys, settings, history, saved searches and AI.
+While the app is open the terminal works through it; otherwise it starts the search
+engine on its own. Its results never replace the ones in the window.
+
+```bash
+medsearch                                    # a search prompt: type words, then show 3, synth, …
+medsearch search "glioblastoma temozolomide" -s pubmed,cochrane --from 2020
+medsearch show 3                             # the full record and abstract
+medsearch open 3 --library                   # in the browser, through your library
+medsearch pdf 1-3                            # PDFs in Downloads: open copy, else your library, else Sci-Hub
+medsearch cites 2                            # its references, and what cites it
+medsearch explain 2 · medsearch synth · medsearch ask "which trials used 5-ALA?"
+medsearch export bib 1,4-6 · medsearch zotero
+medsearch saved add "gbm" · medsearch saved run 1 · medsearch history · medsearch again 2
+medsearch sources --tick pubmed,cochrane · medsearch settings set ncbi · medsearch ai models
+```
+
+`pdf` tries what the window tries. On a Mac with the app for macOS 26, papers behind your
+library, and sites that give their PDF only to a browser, are fetched by MedSearch's own
+hidden browser with the library sign-in it remembers (it starts in the background if it
+isn't open). If the library wants you to sign in again, MedSearch shows its sign-in window
+once. `--no-library` and `--no-scihub` skip those steps. Before `explain` and `ask`, the
+free full texts the AI needs are read as the window reads them.
+
+Numbers refer to the last search's list, which is kept between commands. `--json` prints
+results for other programs; progress and problems go to stderr. `medsearch COMMAND --help`
+lists each command's options. From source, `python3 cli.py` is the same command.
+
 ## Run from source
 
 ```bash
@@ -385,6 +418,7 @@ Library, as the contact they ask apps for, and nowhere else.
 ```
 MedSearch/
 ├── app.py                    the backend (Flask) and the native window
+├── cli.py                    the `medsearch` command line, on the same engine
 ├── statusbar.py, tray.py     the macOS menu bar item, and its Windows twin by the clock
 ├── appmenu.py                what both menus offer
 ├── splash.py, splash_win.py  the splash, drawn on each system

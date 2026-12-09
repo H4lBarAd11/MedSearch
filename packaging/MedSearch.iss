@@ -15,6 +15,8 @@
 #expr FileClose(VersionHandle)
 
 [Setup]
+; Terminals see the PATH without the medsearch command after an uninstall.
+ChangesEnvironment=yes
 ; Never change the AppId: updates are matched by it.
 AppId={{517922D8-2BE5-492D-9FA3-42779BACA2AC}
 AppName=MedSearch
@@ -196,9 +198,41 @@ begin
   end;
 end;
 
+{ The medsearch command, from Settings: its folder leaves the user's PATH with the app. }
+procedure RemoveCommandLine;
+var
+  Path, Dir, Rest, Kept, Part: String;
+  I: Integer;
+begin
+  Dir := ExpandConstant('{%USERPROFILE}') + '\.medsearch\bin';
+  DeleteFile(Dir + '\medsearch.cmd');
+  RemoveDir(Dir);
+  if not RegQueryStringValue(HKCU, 'Environment', 'Path', Path) then
+    Exit;
+  Rest := Path + ';';
+  Kept := '';
+  while Rest <> '' do
+  begin
+    I := Pos(';', Rest);
+    Part := Copy(Rest, 1, I - 1);
+    Delete(Rest, 1, I);
+    if (Part <> '') and (CompareText(Part, Dir) <> 0) then
+    begin
+      if Kept <> '' then
+        Kept := Kept + ';';
+      Kept := Kept + Part;
+    end;
+  end;
+  if Kept <> Path then
+    RegWriteExpandStringValue(HKCU, 'Environment', 'Path', Kept);
+end;
+
 { Open at login is MedSearch's own entry under the Run key: it goes with the app. }
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 begin
   if CurUninstallStep = usPostUninstall then
+  begin
     RegDeleteValue(HKCU, RunKey, 'MedSearch');
+    RemoveCommandLine;
+  end;
 end;

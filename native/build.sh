@@ -26,7 +26,7 @@ echo '{"info":{"author":"xcode","version":1}}' > "$ICONS/Contents.json"
 cp "$ROOT/ios/icons/medsearch-1024.png" "$ICONS/AppIcon.appiconset/"
 echo '{"images":[{"filename":"medsearch-1024.png","idiom":"universal","platform":"ios","size":"1024x1024"}],"info":{"author":"xcode","version":1}}' \
   > "$ICONS/AppIcon.appiconset/Contents.json"
-cp "$ROOT"/{app,runner,llm_inapp,secrets_store,secitem,signins,article_windows,wincred}.py "$ROOT/VERSION" "$ROOT/native/engine/native_engine.py" "$B/Support/app/"
+cp "$ROOT"/{app,cli,runner,llm_inapp,secrets_store,secitem,signins,article_windows,wincred}.py "$ROOT/VERSION" "$ROOT/native/engine/native_engine.py" "$B/Support/app/"
 cp -R "$ROOT/static" "$ROOT/templates" "$B/Support/app/"
 # The model runner, Mac only: packaging/build-llama.sh makes it.
 rm -rf "$B/Support/llama"; mkdir -p "$B/Support/llama"
@@ -40,8 +40,8 @@ fi
 # Intel-only launchers the app never runs; the app is for Apple silicon.
 find "$B/Support/mac/Python.xcframework" -name "python3*-intel64" -delete
 # rubicon-objc: the Keychain, without PyObjC.
-[ -d "$B/Support/mac/packages/rubicon" ] || { rm -rf "$B/Support/mac/packages"; "$PY" -m pip install -q --target "$B/Support/mac/packages" --only-binary=:all: \
-  --python-version 3.14 --platform macosx_11_0_arm64 "flask>=3.0" certifi rubicon-objc; }
+[ -d "$B/Support/mac/packages/pypdf" ] || { rm -rf "$B/Support/mac/packages"; "$PY" -m pip install -q --target "$B/Support/mac/packages" --only-binary=:all: \
+  --python-version 3.14 --platform macosx_11_0_arm64 "flask>=3.0" certifi rubicon-objc "pypdf>=5"; }
 # The iPhone's Python and packages. A Mac build needs them only named in the project.
 case "${1:-}" in
   --iphone|--iphone-app)

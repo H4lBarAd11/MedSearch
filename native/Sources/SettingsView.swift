@@ -69,6 +69,7 @@ struct SettingsView: View {
                     #endif
                 }
                 #if os(macOS)
+                if model.installed { CommandLineSection() }
                 if model.installed {
                     Section {
                         Button("Uninstall MedSearch…", role: .destructive) { model.uninstall() }
@@ -490,3 +491,44 @@ private struct LibraryEditor: View {
             #endif
     }
 }
+
+#if os(macOS)
+/// The `medsearch` command in Terminal: a launcher in /usr/local/bin that runs this app with --cli.
+/// Applied at once, not on Save: macOS may ask for the password, and the switch shows what is there.
+private struct CommandLineSection: View {
+    @State private var state: JSONValue?
+    @State private var working = false
+    @State private var problem: String?
+
+    var body: some View {
+        Section {
+            Toggle("medsearch command in Terminal", isOn: Binding(get: { installed }, set: { on in Task { await change(on) } }))
+                .disabled(working || state == nil)
+            if ours && !installed { Text("It points at another copy of MedSearch: turn it on to point it here.").font(.footnote).foregroundStyle(Color.soft) }
+            if let problem { Text(problem).font(.footnote).foregroundStyle(.red) }
+        } footer: {
+            Text((try? AttributedString(markdown: "Search, read and export from Terminal: type **medsearch** for a shell, or **medsearch --help**. "
+                                        + "It shares this app's history, saved searches, settings and keys. "
+                                        + "macOS may ask for your password, to put it in /usr/local/bin.")) ?? "")
+                .font(.footnote).foregroundStyle(Color.soft)
+        }
+        .task { state = try? await Engine.shared.call("/command_line") }
+    }
+
+    private var installed: Bool { (state?["installed"].bool ?? false) && (state?["current"].bool ?? false) }
+    private var ours: Bool { state?["ours"].bool ?? false }
+
+    private func change(_ install: Bool) async {
+        working = true
+        defer { working = false }
+        do {
+            let r = try await Engine.shared.call("/command_line", .object(["install": .flag(install)]))
+            state = r
+            problem = r["ok"].bool ? nil : (r["message"].string ?? "It didn't work.")
+        } catch {
+            problem = error.localizedDescription
+            state = try? await Engine.shared.call("/command_line")
+        }
+    }
+}
+#endif

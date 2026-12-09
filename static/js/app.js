@@ -2902,6 +2902,7 @@ async function openSettings() {
     const res  = await fetch('/settings');
     const data = await res.json();
     document.getElementById('loginField').hidden = !data.can_open_at_login;
+    loadCommandLine();
     document.getElementById('set_open_at_login').checked = !!data.open_at_login;
     for (const [key, id] of Object.entries(fields)) {
       const el  = document.getElementById(id);
@@ -3600,6 +3601,39 @@ function closeAsk(confirmed) {
   closeOverlay('askOverlay');
   if (_askReturnFocus && _askReturnFocus.focus) _askReturnFocus.focus();
   if (res) res(confirmed ? (hasInput ? document.getElementById('askInput').value : true) : null);
+}
+
+function showCommandLine(data) {
+  const field = document.getElementById('commandField');
+  if (!field) return;
+  field.hidden = !data.available;
+  document.getElementById('set_command_line').checked = !!(data.installed && data.current);
+}
+
+async function loadCommandLine() {
+  if (!document.getElementById('commandField')) return;
+  try {
+    showCommandLine(await (await fetch('/command_line')).json());
+  } catch (e) { /* the field stays hidden */ }
+}
+
+// At once, not on Save: macOS may ask for the password, and the box shows what is there.
+async function changeCommandLine(install) {
+  const box = document.getElementById('set_command_line');
+  box.disabled = true;
+  try {
+    const res = await fetch('/command_line', {method: 'POST', headers: {'Content-Type': 'application/json'},
+                                              body: JSON.stringify({install})});
+    const data = await res.json();
+    showCommandLine(data);
+    if (data.ok) showToast(install ? 'Type medsearch in a new terminal.' : 'The medsearch command is removed.', 'green');
+    else fail(data.message || 'It did not work.', "Couldn't change the command line");
+  } catch (e) {
+    box.checked = !install;
+    fail('MedSearch did not answer: ' + e.message, "Couldn't change the command line");
+  } finally {
+    box.disabled = false;
+  }
 }
 
 async function uninstallMedSearch() {

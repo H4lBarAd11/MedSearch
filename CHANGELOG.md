@@ -4,6 +4,10 @@ The newest version first. MedSearch shows the entry for a new version in the
 update prompt, so this file is what a user reads before choosing to update:
 one line per change, in plain words, no internals.
 
+## 3.3
+
+- MedSearch works from a terminal too. Install the `medsearch` command under Settings ▸ Command line, then type `medsearch` for a search prompt, or one command at a time: `medsearch search "glioma surgery" --from 2020`, then `show 3`, `open 3`, `pdf 1-3` (an open copy, else through your library, else Sci-Hub), `cites 2`, `explain 2`, `synth`, `ask "…"`, `export bib`, `zotero`, `saved`, `history`, `settings` and more (`medsearch --help` lists them). It shares the app's history, saved searches, settings, keys and AI, and `--json` gives results to other programs. The window's results stay as they are.
+
 ## 3.2
 
 - The models MedSearch runs itself can read a whole paper at once: Qwen3.5 takes in up to 32,000 tokens of text where it took 8,000 or 16,000, as far as the computer's or the iPhone's memory allows. A whole paper takes a minute or two.

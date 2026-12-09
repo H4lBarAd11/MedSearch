@@ -7,3 +7,7 @@ NSString *_Nullable MSStartEngine(NSString *_Nonnull home, NSArray<NSString *> *
 
 /// Serves again after iOS closed the engine's socket; the same answer.
 NSString *_Nullable MSServeAgain(NSString *_Nullable *_Nonnull error);
+
+/// `medsearch` in a terminal: runs cli.py in this process and returns its exit code.
+int MSRunCommandLine(NSString *_Nonnull home, NSArray<NSString *> *_Nonnull paths,
+                     NSString *_Nonnull dataDir, NSArray<NSString *> *_Nonnull args);

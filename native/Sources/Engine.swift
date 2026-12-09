@@ -50,6 +50,22 @@ actor Engine {
         var errorDescription: String? { text }
     }
 
+    /// Python's home, its search paths, and the data folder: "" for the user's own.
+    nonisolated static func python(_ resources: URL) -> (String, [String], String) {
+        #if os(macOS)
+        let home = Bundle.main.privateFrameworksURL!.appending(path: "Python.framework/Versions/Current")
+        #else
+        let home = resources.appending(path: "python")
+        #endif
+        let lib = home.appending(path: "lib/python3.14")
+        let paths = [lib, lib.appending(path: "lib-dynload"),
+                     resources.appending(path: "app"), resources.appending(path: "app_packages")]
+        // A trial build keeps its own data and no keys; the app itself uses the user's own.
+        let trial = Bundle.main.object(forInfoDictionaryKey: "MedSearchDataHome") as? String ?? ""
+        let data = trial.isEmpty ? "" : URL.applicationSupportDirectory.appending(path: trial).path
+        return (home.path, paths.map(\.path), data)
+    }
+
     private func start() throws -> (port: String, token: String) {
         if let address { return address }
         if let startFailure { throw Failure(text: startFailure) }
@@ -59,18 +75,8 @@ actor Engine {
         if started {
             answer = MSServeAgain(&problem)
         } else {
-            #if os(macOS)
-            let home = Bundle.main.privateFrameworksURL!.appending(path: "Python.framework/Versions/Current")
-            #else
-            let home = resources.appending(path: "python")
-            #endif
-            let lib = home.appending(path: "lib/python3.14")
-            let paths = [lib, lib.appending(path: "lib-dynload"),
-                         resources.appending(path: "app"), resources.appending(path: "app_packages")]
-            // A trial build keeps its own data and no keys; the app itself uses the user's own.
-            let trial = Bundle.main.object(forInfoDictionaryKey: "MedSearchDataHome") as? String ?? ""
-            let data = trial.isEmpty ? "" : URL.applicationSupportDirectory.appending(path: trial).path
-            answer = MSStartEngine(home.path, paths.map(\.path), data, &problem)
+            let (home, paths, data) = Self.python(resources)
+            answer = MSStartEngine(home, paths, data, &problem)
             started = answer != nil
             if answer == nil { startFailure = (problem as String?) ?? "The search engine didn't start." }
         }

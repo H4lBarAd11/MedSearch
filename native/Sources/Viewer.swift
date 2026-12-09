@@ -123,6 +123,19 @@ private struct PDFPane: ViewRepresentable {
 
 // ── Web pages: articles, libraries, guidelines ──
 #if os(macOS)
+/// A library whose sign-in is remembered: what is sent is kept, and what is kept is filled in.
+enum LibrarySignIn {
+    /// True once the remembered sign-in was sent: it is sent only once, so a wrong password cannot loop.
+    @MainActor static func offer(_ w: WKWebView, _ url: URL, submit: Bool) async -> Bool {
+        guard url.scheme == "https" else { return false }
+        let ask = "/native/signin?url=\(url.absoluteString.queryEscaped)&submit=\(submit ? 1 : 0)"
+        guard let r = try? await Engine.shared.call(ask), r["ok"].bool else { return false }
+        if let capture = r["capture"].string { _ = try? await w.evaluateJavaScript(capture) }
+        if let fill = r["fill"].string, (try? await w.evaluateJavaScript(fill)) as? Bool == true { return true }
+        return false
+    }
+}
+
 /// A sign-in sent from a library's page, with the frame's address as WebKit gives it, not as the page says.
 @MainActor
 private final class SignIns: NSObject, WKScriptMessageHandler {
@@ -213,15 +226,8 @@ final class Browser: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDel
         problem = e.localizedDescription
     }
     #if os(macOS)
-    /// A library whose sign-in is remembered: what is sent is kept, and what is kept is filled in.
     private func signIn(_ w: WKWebView, _ url: URL) {
-        guard url.scheme == "https" else { return }
-        let ask = "/native/signin?url=\(url.absoluteString.queryEscaped)&submit=\(submitted ? 0 : 1)"
-        Task {
-            guard let r = try? await Engine.shared.call(ask), r["ok"].bool else { return }
-            if let capture = r["capture"].string { _ = try? await w.evaluateJavaScript(capture) }
-            if let fill = r["fill"].string, (try? await w.evaluateJavaScript(fill)) as? Bool == true { submitted = true }
-        }
+        Task { if await LibrarySignIn.offer(w, url, submit: !submitted) { submitted = true } }
     }
     #endif
 

@@ -630,6 +630,10 @@
       </div>{% else %}<div class="settings-field">
         <div class="settings-version">This is MedSearch {{ app_version }}.</div>
       </div>{% endif %}
+      {% if installed and not on_ios %}<div class="settings-field" id="commandField" hidden>
+        <label class="settings-check"><input type="checkbox" id="set_command_line" onchange="changeCommandLine(this.checked)"> medsearch command in a terminal</label>
+        <div class="settings-hint">Search, read and export from a terminal: type <b>medsearch</b> for a shell, or <b>medsearch --help</b>. It shares this app's history, saved searches, settings and keys. {% if on_windows %}Open a new terminal after turning it on.{% else %}macOS may ask for your password, to put it in /usr/local/bin.{% endif %}</div>
+      </div>{% endif %}
       {% if installed %}<div class="settings-field" id="uninstallField">
         <label>Uninstall</label>
         <button class="btn-secondary update-check-btn" type="button" onclick="uninstallMedSearch()">Uninstall MedSearch…</button>

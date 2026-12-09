@@ -11,6 +11,7 @@ final class HiddenReader: NSObject, WKNavigationDelegate, WKDownloadDelegate {
     private var download: WKDownload?
     private var file: URL?
     private var followed = false
+    private var submitted = false
 
     static func pdf(_ url: URL, within seconds: Double = 30) async -> Data? {
         let reader = HiddenReader()
@@ -63,6 +64,10 @@ final class HiddenReader: NSObject, WKNavigationDelegate, WKDownloadDelegate {
 
     /// A landing page names its PDF for indexes: that is followed once.
     func webView(_ w: WKWebView, didFinish n: WKNavigation?) {
+        #if os(macOS)
+        // A library's sign-in page: the remembered sign-in, as the article window fills it in.
+        if let url = w.url, !submitted { Task { if await LibrarySignIn.offer(w, url, submit: true) { submitted = true } } }
+        #endif
         guard !followed else { return }
         Task {
             let js = "(document.querySelector('meta[name=\"citation_pdf_url\"]') || {}).content || ''"
@@ -99,3 +104,42 @@ final class HiddenReader: NSObject, WKNavigationDelegate, WKDownloadDelegate {
         finish(nil)
     }
 }
+
+#if os(macOS)
+/// PDFs `medsearch pdf` asks for, fetched in the hidden browser, where library sign-ins and robot checks pass.
+@MainActor
+enum TerminalJobs {
+    private static var running = false
+
+    static func start(_ model: SearchModel) {
+        guard !running else { return }
+        running = true
+        Task {
+            while true {
+                guard let job = try? await Engine.shared.call("/native/jobs") else {
+                    try? await Task.sleep(for: .seconds(3))
+                    continue
+                }
+                guard let id = job["id"].string, let url = job["url"].string?.web else { continue }
+                Task { await serve(id, url, job["title"].string ?? "", show: job["show"].bool, model) }
+            }
+        }
+    }
+
+    private static func serve(_ id: String, _ url: URL, _ title: String, show: Bool, _ model: SearchModel) async {
+        var answer: [String: JSONValue]
+        if show {
+            // The library wants a sign-in the app doesn't know: the user gives it once, in the window.
+            Shell.current?.show()
+            try? await Task.sleep(for: .milliseconds(400))
+            model.read(url, title.isEmpty ? "Library sign-in" : title)
+            answer = ["shown": .flag(true), "message": .text("Sign in in the MedSearch window.")]
+        } else if let pdf = await HiddenReader.pdf(url, within: 60) {
+            answer = ["pdf": .text(pdf.base64EncodedString())]
+        } else {
+            answer = ["message": .text("MedSearch's browser found no PDF there.")]
+        }
+        _ = try? await Engine.shared.call("/native/jobs/\(id)", .object(answer))
+    }
+}
+#endif

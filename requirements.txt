@@ -2,6 +2,7 @@
 
 flask>=3.0
 pywebview>=4.4      # the browser is used without it
+pypdf>=5           # the command line reads PDFs' text for the AI
 certifi; sys_platform == "win32"   # a fresh Windows has not stored these roots yet
 
 # statusbar.py uses PyObjC, which pywebview installs on macOS.

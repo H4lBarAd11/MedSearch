@@ -2,6 +2,19 @@
 import SwiftUI
 
 @main
+enum Launch {
+    static func main() {
+        #if os(macOS)
+        // `medsearch` in a terminal runs this program with --cli: no window, the same Keychain access.
+        if CommandLine.arguments.dropFirst().first == "--cli", let resources = Bundle.main.resourceURL {
+            let (home, paths, data) = Engine.python(resources)
+            exit(MSRunCommandLine(home, paths, data, Array(CommandLine.arguments.dropFirst(2))))
+        }
+        #endif
+        MedSearchApp.main()
+    }
+}
+
 struct MedSearchApp: App {
     #if os(macOS)
     @NSApplicationDelegateAdaptor(Shell.self) private var shell

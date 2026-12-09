@@ -15,7 +15,9 @@ import native_engine as N  # noqa: E402
 # Before any request: Flask takes no routes after its first.
 for _rule, _view, _methods in (("/native/start", N._start_values, ["GET"]),
                                ("/native/signin", N._signin, ["GET", "POST"]), ("/native/quit", N._quit, ["POST"]),
-                               ("/native/default_source", N._default_source, ["POST"])):
+                               ("/native/default_source", N._default_source, ["POST"]),
+                               ("/native/fetch", N._fetch, ["POST"]), ("/native/jobs", N._next_job, ["GET"]),
+                               ("/native/jobs/<jid>", N._job_done, ["POST"])):
     if _rule not in {r.rule for r in A.app.url_map.iter_rules()}:
         A.app.add_url_rule(_rule, "test" + _rule, _view, methods=_methods)
 
@@ -125,3 +127,48 @@ def test_sign_ins_without_pyobjc_go_through_the_plain_bridge(monkeypatch):
     assert store.available() and store.load("example.edu") == ("u", "p")
     assert store.save("example.edu", "u", "p", "Lib") and store.forget("example.edu")
     assert [c[1] for c in calls] == ["MedSearch sign-in (example.edu)"] * 3
+
+
+def test_the_command_line_runs_cli_with_its_arguments(monkeypatch, tmp_path):
+    import cli
+    got = []
+    monkeypatch.setattr(N, "_environment", lambda data_dir: got.append(data_dir))
+    monkeypatch.setattr(cli, "main", lambda argv: got.append(argv) or 3)
+    assert N.command_line(str(tmp_path), ["search", "glioma"]) == 3
+    assert got == [str(tmp_path), ["search", "glioma"]]
+
+
+def test_the_native_app_tells_the_command_line_where_it_is(monkeypatch, tmp_path):
+    monkeypatch.setattr(A, "CONFIG_DIR", tmp_path)
+    N._tell_command_line(A, 51234)
+    assert (tmp_path / "server_port").read_text() == "51234"
+    assert (tmp_path / "server_token").read_text() == A.APP_TOKEN
+    assert oct((tmp_path / "server_token").stat().st_mode & 0o777) == "0o600"
+
+
+def test_the_terminal_gets_the_pdf_the_window_fetched(client, auth):
+    import base64
+    import threading
+    N._POLLED[0] = 0.0
+    assert client.post("/native/fetch", json={"probe": True}, headers=auth, base_url=BASE).get_json()["ready"] is False
+
+    def window():
+        job = client.get("/native/jobs", headers=auth, base_url=BASE).get_json()
+        client.post(f"/native/jobs/{job['id']}", json={"pdf": base64.b64encode(b"%PDF-1.7 x").decode()},
+                    headers=auth, base_url=BASE)
+    import time
+    N._POLLED[0] = time.monotonic()
+    t = threading.Thread(target=window)
+    t.start()
+    r = client.post("/native/fetch", json={"url": "https://doi-org.ezp.example.edu/10.1/x", "title": "T"},
+                    headers=auth, base_url=BASE)
+    t.join(5)
+    assert r.mimetype == "application/pdf" and r.data == b"%PDF-1.7 x"
+
+
+def test_the_terminal_is_told_when_the_window_is_not_there(client, auth):
+    N._POLLED[0] = 0.0
+    r = client.post("/native/fetch", json={"url": "https://x.org/a.pdf"}, headers=auth, base_url=BASE).get_json()
+    assert r["ok"] is False and "isn't ready" in r["message"]
+    r = client.post("/native/fetch", json={"url": "file:///etc/passwd"}, headers=auth, base_url=BASE)
+    assert r.status_code == 400

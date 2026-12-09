@@ -12,8 +12,8 @@ socket.getfqdn = lambda name="": name or "localhost"
 _server = None
 
 
-def start(data_dir):
-    """Start the engine; returns "port token". A trial's `data_dir` keeps its settings apart and its keys out."""
+def _environment(data_dir):
+    """A trial's `data_dir` keeps its settings apart and its keys out."""
     if data_dir:
         os.makedirs(data_dir, exist_ok=True)
         os.environ["HOME"] = data_dir
@@ -23,12 +23,37 @@ def start(data_dir):
         os.environ["MEDSEARCH_BUNDLE"] = str(Path(__file__).resolve().parents[3])
     import certifi
     os.environ.setdefault("SSL_CERT_FILE", certifi.where())
+
+
+def command_line(data_dir, args):
+    """`medsearch` in a terminal; returns the exit code."""
+    _environment(data_dir)
+    import cli
+    try:
+        return int(cli.main(list(args)) or 0)
+    except SystemExit as e:
+        return e.code if isinstance(e.code, int) else 1
+    finally:
+        # The app exits without Python's shutdown, which would flush them.
+        for stream in (cli.OUT, cli.ERR):
+            try:
+                stream.flush()
+            except Exception:
+                pass
+
+
+def start(data_dir):
+    """Start the engine; returns "port token"."""
+    _environment(data_dir)
     import app as engine
     engine.runner.stop_leftover()
     engine.app.add_url_rule("/native/start", "native_start", _start_values)
     engine.app.add_url_rule("/native/signin", "native_signin", _signin, methods=["GET", "POST"])
     engine.app.add_url_rule("/native/quit", "native_quit", _quit, methods=["POST"])
     engine.app.add_url_rule("/native/default_source", "native_default_source", _default_source, methods=["POST"])
+    engine.app.add_url_rule("/native/fetch", "native_fetch", _fetch, methods=["POST"])
+    engine.app.add_url_rule("/native/jobs", "native_jobs", _next_job)
+    engine.app.add_url_rule("/native/jobs/<jid>", "native_job_done", _job_done, methods=["POST"])
     return serve()
 
 
@@ -42,7 +67,19 @@ def serve():
     if old is not None:
         # A dead socket may leave shutdown() stuck.
         threading.Thread(target=old.shutdown, daemon=True).start()
+    if sys.platform != "ios":
+        _tell_command_line(engine, _server.server_port)
     return f"{_server.server_port} {engine.APP_TOKEN}"
+
+
+def _tell_command_line(engine, port):
+    """Where `medsearch` in a terminal finds this copy, as the web-page app leaves it."""
+    try:
+        engine.CONFIG_DIR.mkdir(parents=True, exist_ok=True)
+        (engine.CONFIG_DIR / "server_port").write_text(str(port))
+        engine._write_private(engine.CONFIG_DIR / "server_token", engine.APP_TOKEN)
+    except OSError as e:
+        print(f"  (the command line won't find this copy: {e})")
 
 
 def _start_values():
@@ -56,7 +93,7 @@ def _start_values():
         "languages": e.language_filter(e.CONFIG.get("languages")),
         "language_names": [[c, n] for c, (n, _b, _t) in e.LANGUAGES.items()],
         "appearance": e.appearance(),
-        "history": e.SESSION["history"][-10:],
+        "history": e._fresh_history()[-10:],
         "saved": e.load_saved(),
         "show_onboarding": not e.CONFIG.get("onboarding_seen", False),
         "institution_proxies": e.CONFIG.get("institution_proxies", []),
@@ -113,3 +150,83 @@ def _quit():
     import app as e
     e.runner.stop()
     return e.jsonify({"ok": True})
+
+
+# ── The terminal's PDFs, fetched by the app's own browser ──
+# `medsearch pdf` asks here; the window polls /native/jobs and answers. A browser passes a library's
+# sign-in, which it remembers, and a site's robot check, which a plain download can't.
+_JOBS = None
+_ANSWERS = {}                 # job id -> {"done": Event, "answer": dict}
+_POLLED = [0.0]               # time.monotonic() of the window's last poll
+_POLL_WAIT = 25               # seconds a poll is held open
+_FETCH_WAIT = 120             # seconds the terminal waits for a PDF
+
+
+def _queue():
+    global _JOBS
+    if _JOBS is None:
+        import queue
+        _JOBS = queue.Queue()
+    return _JOBS
+
+
+def _window_polls():
+    import time
+    return time.monotonic() - _POLLED[0] < _POLL_WAIT + 15
+
+
+def _fetch():
+    """{url, title, show}: the PDF's bytes, or {"ok": false, "message"}. {"probe": true}: is the window there."""
+    import base64
+    import secrets
+    import threading
+    import app as e
+    d = e._json_body()
+    if d.get("probe"):
+        return e.jsonify({"ok": True, "ready": _window_polls()})
+    url = str(d.get("url") or "")
+    if not url.lower().startswith(("https://", "http://")) or len(url) > 4000:
+        return e.jsonify({"ok": False, "message": "That isn't a web address."}), 400
+    if not _window_polls():
+        return e.jsonify({"ok": False, "message": "The MedSearch window isn't ready yet."})
+    jid = secrets.token_hex(8)
+    slot = {"done": threading.Event(), "answer": None}
+    _ANSWERS[jid] = slot
+    _queue().put({"id": jid, "url": url, "title": str(d.get("title") or "")[:300], "show": bool(d.get("show"))})
+    try:
+        if not slot["done"].wait(_FETCH_WAIT):
+            return e.jsonify({"ok": False, "message": "MedSearch's browser didn't get the PDF in time."})
+    finally:
+        _ANSWERS.pop(jid, None)
+    answer = slot["answer"] or {}
+    if answer.get("pdf"):
+        try:
+            data = base64.b64decode(answer["pdf"])
+        except ValueError:
+            data = b""
+        if data.startswith(b"%PDF-"):
+            return e.Response(data, mimetype="application/pdf")
+    return e.jsonify({"ok": False, "shown": bool(answer.get("shown")),
+                      "message": str(answer.get("message") or "No PDF came.")})
+
+
+def _next_job():
+    import queue
+    import time
+    import app as e
+    _POLLED[0] = time.monotonic()
+    try:
+        job = _queue().get(timeout=_POLL_WAIT)
+    except queue.Empty:
+        return e.jsonify({})
+    _POLLED[0] = time.monotonic()
+    return e.jsonify(job)
+
+
+def _job_done(jid):
+    import app as e
+    slot = _ANSWERS.get(jid)
+    if slot is not None:
+        slot["answer"] = e._json_body()
+        slot["done"].set()
+    return e.jsonify({"ok": slot is not None})

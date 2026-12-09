@@ -173,6 +173,9 @@ final class SearchModel {
             defaultSource = v["default_source"].string ?? "pubmed"
             applyAppearance()
             if v["show_onboarding"].bool { panel = .help }
+            #if os(macOS)
+            TerminalJobs.start(self)
+            #endif
         } catch { fail(error.localizedDescription, "The search engine didn't start") }
     }
 

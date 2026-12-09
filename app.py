@@ -15,14 +15,14 @@
 # limitations under the License.
 """MedSearch: Flask backend and native window."""
 
-import sys, os, json, re, time, threading, urllib.parse, urllib.request
+import sys, os, json, re, time, threading, urllib.parse, urllib.request, contextlib
 import urllib.error, xml.etree.ElementTree as ET
 import collections, concurrent.futures, hashlib, hmac, html, random, secrets, ssl, subprocess
 import http.client, ipaddress, math, plistlib, queue, shlex, shutil, socket, tempfile, unicodedata
 from datetime import datetime
 from pathlib import Path
 from xml.sax.saxutils import escape as escape_xml
-from flask import Flask, render_template, request, Response, jsonify, stream_with_context
+from flask import Flask, render_template, request, Response, jsonify, stream_with_context, has_request_context
 
 LOG_LIMIT = 1_000_000          # bytes
 
@@ -4706,23 +4706,84 @@ def zotero_send(articles):
 HISTORY_FILE = CONFIG_DIR / "history.json"
 _HISTORY_MAX = 50
 
+_HISTORY_SEEN = [None]       # the file's mtime when this copy last read or wrote it
+
+def _history_mtime():
+    try:
+        return HISTORY_FILE.stat().st_mtime_ns
+    except OSError:
+        return None
+
 def _load_history():
+    _HISTORY_SEEN[0] = _history_mtime()
     try:
         items = json.loads(HISTORY_FILE.read_text())
         return [str(q) for q in items if str(q).strip()][-_HISTORY_MAX:]
     except Exception:
         return []
 
+def _fresh_history():
+    """The command line and the window both write the history: the newer file wins."""
+    seen = _history_mtime()
+    if seen is not None and seen != _HISTORY_SEEN[0]:
+        SESSION["history"] = _load_history()
+    return SESSION["history"]
+
 def _save_history():
     try:
         CONFIG_DIR.mkdir(parents=True, exist_ok=True)
         HISTORY_FILE.write_text(json.dumps(SESSION["history"][-_HISTORY_MAX:], indent=2))
+        _HISTORY_SEEN[0] = _history_mtime()
     except Exception:
         pass
 
-# offsets: per source, where the next "load more" batch starts.
-SESSION = {"articles": [], "query": "", "history": _load_history(),
-           "last_synthesis": "", "offsets": {}}
+_SESSION_HEADER = "X-MedSearch-Session"
+_SESSIONS_MOST = 8
+
+def _new_session():
+    # offsets: per source, where the next "load more" batch starts.
+    return {"articles": [], "query": "", "last_synthesis": "", "offsets": {}}
+
+class _Sessions:
+    """One set of results per client, so a command-line search never replaces the window's.
+    The history is shared. Outside a request, or without the header, it is the window's."""
+    def __init__(self):
+        self._all = collections.OrderedDict({"": _new_session()})
+        self._history = _load_history()
+        self._lock = threading.Lock()
+
+    def _mine(self):
+        name = ""
+        if has_request_context():
+            name = (request.headers.get(_SESSION_HEADER) or "").strip()[:40]
+        with self._lock:
+            if name not in self._all:
+                self._all[name] = _new_session()
+                while len(self._all) > _SESSIONS_MOST:
+                    oldest = next(k for k in self._all if k != "")
+                    del self._all[oldest]
+            return self._all[name]
+
+    def __getitem__(self, key):
+        return self._history if key == "history" else self._mine()[key]
+
+    def __setitem__(self, key, value):
+        if key == "history":
+            self._history = value
+        else:
+            self._mine()[key] = value
+
+    def __contains__(self, key):
+        return key == "history" or key in self._mine()
+
+    def get(self, key, default=None):
+        return self[key] if key in self else default
+
+    def update(self, other=(), **kw):
+        for k, v in dict(other, **kw).items():
+            self[k] = v
+
+SESSION = _Sessions()
 
 # ── Flask routes ────────────────────────────────
 
@@ -4818,7 +4879,7 @@ def index():
                            ai_provider=ai_provider(),
                            builtin_available=runner.available(),
                            ai_provider_label=PROVIDERS[ai_provider()]["label"],
-                           history=SESSION["history"][-10:],
+                           history=_fresh_history()[-10:],
                            saved=load_saved(),
                            show_onboarding=not CONFIG.get("onboarding_seen", False),
                            app_version=get_local_version(),
@@ -5443,6 +5504,8 @@ def uninstall():
         _set_open_at_login(False)
     except Exception:
         pass
+    with contextlib.suppress(Exception):
+        _command_remove(ask=False)
     threading.Thread(target=_uninstall_and_exit, args=(plan,), daemon=True).start()
     return jsonify({"ok": True})
 
@@ -5597,7 +5660,7 @@ def search_stream():
         SESSION["last_synthesis"] = ""
         SESSION["offsets"]  = {}
         if query:
-            if query in SESSION["history"]:
+            if query in _fresh_history():
                 SESSION["history"].remove(query)
             SESSION["history"].append(query)
             _save_history()
@@ -6617,12 +6680,12 @@ def settings():
 # ── History ───────────────────────────────────────────────────────────────────
 @app.route("/history")
 def history():
-    return jsonify(SESSION["history"][-20:])
+    return jsonify(_fresh_history()[-20:])
 
 @app.route("/history/delete", methods=["POST"])
 def history_delete():
     q = _json_body().get("query","")
-    SESSION["history"] = [h for h in SESSION["history"] if h != q]
+    SESSION["history"] = [h for h in _fresh_history() if h != q]
     _save_history()
     return jsonify({"ok": True, "history": SESSION["history"][-20:]})
 
@@ -6730,6 +6793,167 @@ def saved_delete(sid):
     write_saved(items)
     return jsonify({"ok": True, "saved": items})
 
+# ── Command line ─────────────────────────────────────────────────────────────
+_RESTORE_MOST = 1000
+
+@app.route("/session/restore", methods=["POST"])
+def session_restore():
+    """The command line's last results, kept on disk between its runs, back in its session."""
+    d = _json_body()
+    arts = d.get("articles")
+    if not isinstance(arts, list) or len(arts) > _RESTORE_MOST or not all(isinstance(a, dict) for a in arts):
+        return jsonify({"ok": False, "message": "No list of results was sent."}), 400
+    for i, a in enumerate(arts):
+        a["_idx"] = i
+    offsets = d.get("offsets") if isinstance(d.get("offsets"), dict) else {}
+    SESSION.update({"articles": arts, "query": str(d.get("query") or ""),
+                    "last_synthesis": str(d.get("last_synthesis") or ""),
+                    "search_key": str(d.get("search_key") or ""),
+                    "offsets": {str(k): v for k, v in offsets.items() if isinstance(v, int)}})
+    return jsonify({"ok": True, "count": len(arts)})
+
+@app.route("/session/state")
+def session_state():
+    return jsonify({"query": SESSION.get("query", ""), "search_key": SESSION.get("search_key", ""),
+                    "offsets": SESSION.get("offsets", {}), "last_synthesis": SESSION.get("last_synthesis", ""),
+                    "articles": SESSION.get("articles", [])})
+
+@app.route("/sources/list")
+def sources_list():
+    ticked = _start_sources()
+    out = []
+    for key, label, *_ in SOURCES:
+        need = _KEY_REQUIRED.get(key)
+        out.append({"key": key, "label": label, "ticked": key in ticked,
+                    "needs_key": need[1] if need else None,
+                    "has_key": bool(need and (CONFIG.get(need[0]) or "").strip())})
+    return jsonify({"sources": out, "default_source": CONFIG.get("default_source", "pubmed"),
+                    "languages": language_filter(CONFIG.get("languages")),
+                    "version": LOCAL_VERSION})
+
+# The `medsearch` command: a small launcher on the PATH that starts this program with --cli.
+_COMMAND_MARK = "MedSearch command line"
+_MAC_COMMAND = Path("/usr/local/bin/medsearch")
+
+def _command_program():
+    """What the launcher runs, as a list."""
+    kind = _install_kind()
+    if kind in ("mac_native", "mac_app"):
+        return [str(_this_bundle() / "Contents" / "MacOS" / "MedSearch"), "--cli"]
+    if kind == "windows_app":
+        import ntpath
+        return [ntpath.join(ntpath.dirname(sys.executable), "medsearch-cli.exe")]
+    return [sys.executable, str(RESOURCE_DIR / "cli.py")]
+
+def _command_file():
+    return CONFIG_DIR / "bin" / "medsearch.cmd" if sys.platform == "win32" else _MAC_COMMAND
+
+def _command_text():
+    prog = _command_program()
+    if sys.platform == "win32":
+        return f"@echo off\r\nrem {_COMMAND_MARK}\r\n" + " ".join(f'"{x}"' for x in prog) + " %*\r\n"
+    return f"#!/bin/sh\n# {_COMMAND_MARK}\nexec {' '.join(shlex.quote(x) for x in prog)} \"$@\"\n"
+
+def _command_state():
+    f = _command_file()
+    try:
+        text = f.read_text(errors="replace")
+    except OSError:
+        return {"installed": False, "ours": False, "current": False, "path": str(f)}
+    ours = _COMMAND_MARK in text
+    on_path = sys.platform != "win32" or str(f.parent).lower() in [x.lower() for x in _user_path()]
+    return {"installed": ours and on_path, "ours": ours, "current": ours and on_path and text == _command_text(),
+            "path": str(f)}
+
+def _user_path():
+    if sys.platform != "win32":
+        return []
+    reg = _winreg()
+    try:
+        with reg.OpenKey(reg.HKEY_CURRENT_USER, "Environment") as key:
+            value, _ = reg.QueryValueEx(key, "Path")
+    except OSError:
+        return []
+    return [x for x in str(value).split(";") if x]
+
+def _set_user_path(parts):
+    import ctypes
+    reg = _winreg()
+    with reg.CreateKeyEx(reg.HKEY_CURRENT_USER, "Environment", 0, reg.KEY_SET_VALUE) as key:
+        reg.SetValueEx(key, "Path", 0, reg.REG_EXPAND_SZ, ";".join(parts))
+    # Terminals opened from now on see it.
+    ctypes.windll.user32.SendMessageTimeoutW(0xFFFF, 0x001A, 0, "Environment", 0x0002, 5000,
+                                             ctypes.byref(ctypes.c_ulong()))
+
+def _mac_admin(script, *args):
+    """A shell line run as administrator: macOS asks for the password. Arguments never enter the script."""
+    r = subprocess.run(["osascript", "-e", "on run argv",
+                        "-e", f'do shell script "{script}" with administrator privileges',
+                        "-e", "end run", *args], capture_output=True, text=True, timeout=300)
+    if r.returncode != 0:
+        if "-128" in r.stderr:
+            raise UpdateRefused("Cancelled.")
+        raise UpdateRefused(f"macOS didn't allow it: {r.stderr.strip() or r.returncode}")
+
+def _command_install():
+    f = _command_file()
+    state = _command_state()
+    if f.exists() and not state["ours"]:
+        raise UpdateRefused(f"{f} is another program's, so it was left alone.")
+    text = _command_text()
+    if sys.platform == "win32":
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text(text, newline="")
+        parts = _user_path()
+        if str(f.parent).lower() not in [x.lower() for x in parts]:
+            _set_user_path(parts + [str(f.parent)])
+        return
+    try:
+        f.parent.mkdir(parents=True, exist_ok=True)
+        tmp = f.with_name(f".medsearch.{os.getpid()}")
+        tmp.write_text(text)
+        tmp.chmod(0o755)
+        os.replace(tmp, f)
+    except OSError:
+        with tempfile.NamedTemporaryFile("w", suffix=".sh", delete=False) as t:
+            t.write(text)
+        try:
+            _mac_admin("mkdir -p /usr/local/bin && install -m 755 \" & quoted form of item 1 of argv & \" "
+                       + str(f), t.name)
+        finally:
+            os.unlink(t.name)
+
+def _command_remove(ask=True):
+    f = _command_file()
+    if not _command_state()["ours"]:
+        return
+    if sys.platform == "win32":
+        f.unlink(missing_ok=True)
+        parts = _user_path()
+        kept = [x for x in parts if x.lower() != str(f.parent).lower()]
+        if kept != parts:
+            _set_user_path(kept)
+        return
+    try:
+        f.unlink()
+    except OSError:
+        if ask:
+            _mac_admin(f"rm -f {f}")
+
+@app.route("/command_line", methods=["GET", "POST"])
+def command_line():
+    if sys.platform not in ("darwin", "win32"):
+        return jsonify({"ok": False, "available": False})
+    if request.method == "POST":
+        try:
+            if _json_body().get("install", True):
+                _command_install()
+            else:
+                _command_remove()
+        except (UpdateRefused, OSError, subprocess.SubprocessError) as e:
+            return jsonify({"ok": False, "message": str(e), **_command_state()})
+    return jsonify({"ok": True, "available": True, **_command_state()})
+
 # ── Launch ────────────────────────────────────────────────────────────────────
 def _existing_instance():
     ports = []
@@ -6794,6 +7018,15 @@ def _window_size(size, minimum):
                            int(area[1] + (area[3] - size[1]) / 2))
 
 if __name__ == "__main__":
+    # The installed app is the `medsearch` command too: the same program reaches the Keychain.
+    # Windows has a console copy of it, medsearch-cli.exe, as the app itself has no console.
+    _console = getattr(sys, "frozen", False) and Path(sys.executable).stem.lower() == "medsearch-cli"
+    if sys.argv[1:2] == ["--cli"] or _console:
+        sys.modules["app"] = sys.modules["__main__"]
+        if sys.__stdout__ is not None:
+            sys.stdout, sys.stderr = sys.__stdout__, sys.__stderr__
+        import cli
+        sys.exit(cli.main(sys.argv[2 if sys.argv[1:2] == ["--cli"] else 1:]))
     import argparse
 
     _parser = argparse.ArgumentParser(add_help=False)
@@ -7018,7 +7251,7 @@ if __name__ == "__main__":
 
         def _history_newest_first():
             seen, out = set(), []
-            for q in reversed(SESSION["history"]):
+            for q in reversed(_fresh_history()):
                 if q not in seen:
                     seen.add(q); out.append(q)
             return out
