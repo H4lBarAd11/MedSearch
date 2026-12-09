@@ -360,6 +360,16 @@ jobs:
           if (-not ($count -gt 0)) { throw "medsearch search found nothing: $json" }
           $shown = (& $cli show 1 2>&1 | Out-String)
           if ($shown -notmatch "1\. ") { throw "medsearch show 1 printed: $shown" }
+          # A beta is outside the system code page (cp1252): the saved results must still be UTF-8.
+          $beta = [string][char]0x3B2
+          $json = & $cli search "amyloid-$beta PET" -s pubmed -n 3 --json 2>$null | Out-String
+          if (-not (@($json | ConvertFrom-Json).Count -gt 0)) { throw "medsearch search amyloid-beta found nothing: $json" }
+          $saved = [IO.File]::ReadAllBytes("$h\.medsearch\cli_last.json")
+          $text = (New-Object Text.UTF8Encoding $false, $true).GetString($saved)
+          if (-not $text.Contains($beta)) { throw "cli_last.json doesn't hold the beta of the query" }
+          $shown = (& $cli show 1 2>&1 | Out-String)
+          Write-Host "medsearch kept a beta in its results: $($saved.Length) bytes"
+          if ($shown -notmatch "1\. ") { throw "medsearch show 1 after the beta search printed: $shown" }
           $put = Invoke-RestMethod "http://127.0.0.1:$port/command_line" -Method Post -ContentType 'application/json' `
                    -Headers @{ 'X-MedSearch-Token' = $token } -Body '{"install": true}'
           $cmd = "$h\.medsearch\bin\medsearch.cmd"
