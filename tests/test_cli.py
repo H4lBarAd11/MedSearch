@@ -438,3 +438,16 @@ def test_uninstalling_asks_for_the_password_to_remove_the_command(client, auth, 
     monkeypatch.setattr(A, "_uninstall_and_exit", lambda plan: None)
     assert client.post("/uninstall", headers=auth, base_url=BASE).get_json()["ok"]
     assert asked == [True]
+
+
+def test_private_mode_keeps_searches_out_of_the_history_and_the_last_results(term, monkeypatch, tmp_path):
+    fake_sources(monkeypatch, PAPERS)
+    term("search", "mine", "-s", "pubmed")
+    monkeypatch.setenv("MEDSEARCH_CLI_PRIVATE", "1")
+    code, out, _ = term("search", "glioma", "-s", "pubmed")
+    assert code == 0 and "Glioma paper 0" in out
+    assert "glioma" not in json.loads((tmp_path / "history.json").read_text())
+    assert json.loads((tmp_path / "cli_last.json").read_text())["query"] != "glioma"
+    assert (tmp_path / "cli_private.json").exists()
+    code, out, _ = term("show", "1")
+    assert code == 0 and "Glioma paper 0" in out

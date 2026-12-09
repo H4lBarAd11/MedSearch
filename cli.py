@@ -54,8 +54,13 @@ def data_dir():
     return Path.home() / ".medsearch"
 
 
+def private():
+    """MEDSEARCH_CLI_PRIVATE=1: searches stay out of the history, results in a file of their own."""
+    return os.environ.get("MEDSEARCH_CLI_PRIVATE") == "1"
+
+
 def state_file():
-    return data_dir() / "cli_last.json"
+    return data_dir() / ("cli_private.json" if private() else "cli_last.json")
 
 
 # ── Output ───────────────────────────────────────────────────────────────────
@@ -118,7 +123,8 @@ def dump_json(obj):
 # ── The engine: the running app's, or one started here ─────────────────────
 
 def _running_app(even_alone=False):
-    if os.environ.get("MEDSEARCH_CLI_ALONE") == "1" and not even_alone:
+    # Private searches run on an engine of their own: an open app might keep them in its history.
+    if (os.environ.get("MEDSEARCH_CLI_ALONE") == "1" or private()) and not even_alone:
         return None
     try:
         port = int((data_dir() / "server_port").read_text().strip())
@@ -341,7 +347,7 @@ def load_state():
 def save_state(state):
     folder = data_dir()
     folder.mkdir(parents=True, exist_ok=True)
-    tmp = state_file().with_name("cli_last.json.tmp")
+    tmp = state_file().with_suffix(".json.tmp")
     tmp.unlink(missing_ok=True)
     # Never the system's encoding: Windows' cp1252 can't hold every abstract.
     with os.fdopen(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="utf-8") as f:
@@ -501,6 +507,8 @@ def search_body(a, sources):
 
 def run_search(ctx, body, as_json=False, abstracts=False, more=False):
     e = ctx.engine
+    if private():
+        body = dict(body, history=False)
     if more:
         ctx.restore()
         body = dict(body, load_more=True)

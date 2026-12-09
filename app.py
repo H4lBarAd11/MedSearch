@@ -5661,7 +5661,8 @@ def search_stream():
         SESSION["search_key"] = search_key
         SESSION["last_synthesis"] = ""
         SESSION["offsets"]  = {}
-        if query:
+        # "history": false is the command line's private mode.
+        if query and data.get("history") is not False:
             if query in _fresh_history():
                 SESSION["history"].remove(query)
             SESSION["history"].append(query)
