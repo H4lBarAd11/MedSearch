@@ -57,7 +57,6 @@ struct SearchView: View {
             }
             .safeAreaBar(edge: .bottom, spacing: 0) {
                 VStack(spacing: 8) {
-                    if narrow { SourcesButton(model: model).buttonStyle(ShadedPlain(shape: Capsule(), reach: 8, tinted: true)).padding(.horizontal, 14).padding(.vertical, 8).glassEffect(.regular.interactive(), in: .capsule) }
                     #if os(macOS)
                     ZStack(alignment: .bottomTrailing) {
                         Dock(model: model, narrow: narrow, item: nil)
@@ -199,7 +198,7 @@ private struct SearchBar: View {
                 #if os(iOS)
                 .onChange(of: model.searching) { if model.searching { typing = false } }
                 #endif
-            if !narrow { SourcesButton(model: model).buttonStyle(.shadedPill) }
+            SourcesButton(model: model, compact: narrow).buttonStyle(.shadedPill)
             if model.searching { Button("Stop") { model.stop() }.buttonStyle(.shadedPill) }
             else { Button("Search") { model.search() }.buttonStyle(.shadedPillProminent) }
         }
@@ -251,8 +250,17 @@ private struct StatusPill: View {
 
 private struct SourcesButton: View {
     @Bindable var model: SearchModel
+    /// In a phone's search bar: the icon and how many are ticked.
+    var compact = false
     var body: some View {
-        Button(model.sourcesLabel, systemImage: "square.3.layers.3d") { model.panel = .sources }
+        Button { model.panel = .sources } label: {
+            if compact {
+                Label { Text("\(model.sources.count)").monospacedDigit() } icon: { Image(systemName: "square.3.layers.3d") }
+                    .accessibilityLabel("Databases: \(model.sourcesLabel)")
+            } else {
+                Label(model.sourcesLabel, systemImage: "square.3.layers.3d")
+            }
+        }
             .popover(isPresented: model.shown(.sources), arrowEdge: .bottom) { SourcesPanel(model: model).tint(.sage).notices(model) }
     }
 }
