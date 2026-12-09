@@ -85,6 +85,10 @@ jobs:
           for i in $(seq 30); do curl -fs "http://127.0.0.1:$PORT/ping" > ping.json && break; sleep 1; done
           python -c "import json,sys; v=json.load(open('ping.json'))['version']; print('running', v); sys.exit(v != '$V')"
           sleep 5; screencapture -x shots/mac-window.png || true
+          # The command line: the same program with --cli, through the open app.
+          SAID=$(HOME="$H" MEDSEARCH_KEYCHAIN=0 /Applications/MedSearch.app/Contents/MacOS/MedSearch --cli version)
+          echo "medsearch version: $SAID"
+          case "$SAID" in *"MedSearch $V"*"open MedSearch app"*) ;; *) echo "--cli didn't answer through the app"; exit 1 ;; esac
           osascript -e 'tell application id "com.halbarad.medsearch" to quit' || true
 
       - name: Start it as an Intel Mac would (Rosetta)
@@ -168,6 +172,12 @@ jobs:
           for i in $(seq 30); do curl -fs "http://127.0.0.1:$PORT/ping" > ping.json && break; sleep 1; done
           python -c "import json,sys; v=json.load(open('ping.json'))['version']; print('running', v); sys.exit(v != '$V')"
           sleep 5; screencapture -x shots/mac26-window.png || true
+          # The command line: the same program with --cli, through the open app, then a search of its own.
+          SAID=$(HOME="$H" MEDSEARCH_KEYCHAIN=0 "$APP" --cli version)
+          echo "medsearch version: $SAID"
+          case "$SAID" in *"MedSearch $V"*"open MedSearch app"*) ;; *) echo "--cli didn't answer through the app"; exit 1 ;; esac
+          HOME="$H" MEDSEARCH_KEYCHAIN=0 "$APP" --cli search glioma -s pubmed -n 2 --json > cli.json
+          python -c "import json,sys; n=len(json.load(open('cli.json'))); print('medsearch search found', n); sys.exit(n == 0)"
           osascript -e 'tell application id "com.halbarad.medsearch" to quit' || true
 
       - uses: actions/upload-artifact@v6
@@ -335,6 +345,32 @@ jobs:
           Write-Host "a PubMed search found: $found"
           if (-not ([int]$found -gt 0)) { throw "A PubMed search through MedSearch found nothing" }
 
+          # The command line: the console copy, through the open app, then put on the PATH from Settings.
+          $cli = "$dir\medsearch-cli.exe"
+          if (-not (Test-Path $cli)) { throw "medsearch-cli.exe was not installed" }
+          [Console]::OutputEncoding = [Text.Encoding]::UTF8
+          $said = (& $cli version 2>&1 | Out-String).Trim()
+          Write-Host "medsearch version: $said"
+          if ($said -notmatch "MedSearch $([regex]::Escape($V))" -or $said -notmatch "open MedSearch app") {
+            throw "medsearch-cli.exe didn't answer through the open MedSearch: $said"
+          }
+          $json = & $cli search glioma -s pubmed -n 2 --json 2>$null | Out-String
+          $count = @($json | ConvertFrom-Json).Count
+          Write-Host "medsearch search found: $count"
+          if (-not ($count -gt 0)) { throw "medsearch search found nothing: $json" }
+          $shown = (& $cli show 1 2>&1 | Out-String)
+          if ($shown -notmatch "1\. ") { throw "medsearch show 1 printed: $shown" }
+          $put = Invoke-RestMethod "http://127.0.0.1:$port/command_line" -Method Post -ContentType 'application/json' `
+                   -Headers @{ 'X-MedSearch-Token' = $token } -Body '{"install": true}'
+          $cmd = "$h\.medsearch\bin\medsearch.cmd"
+          $userPath = (Get-ItemProperty HKCU:\Environment -Name Path -ErrorAction SilentlyContinue).Path
+          Write-Host "command line installed: $($put.installed); user PATH: $userPath"
+          if (-not $put.installed -or -not (Test-Path $cmd)) { throw "Settings didn't install the medsearch command" }
+          if ($userPath -notlike "*$h\.medsearch\bin*") { throw "The medsearch command's folder isn't on the user PATH" }
+          $viaCmd = (& cmd.exe /c "`"$cmd`" version" 2>&1 | Out-String).Trim()
+          Write-Host "medsearch.cmd version: $viaCmd"
+          if ($viaCmd -notmatch "MedSearch $([regex]::Escape($V))") { throw "medsearch.cmd didn't run: $viaCmd" }
+
           # A cold machine can take a while.
           $w = $null
           for ($i = 0; $i -lt 40 -and -not $w; $i++) {
@@ -397,6 +433,10 @@ jobs:
           Start-Sleep 2
           Start-Process "$dir\unins000.exe" -Wait -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES'
           if (Test-Path "$dir\MedSearch.exe") { throw "Uninstalling left MedSearch.exe behind" }
+          $userPath = (Get-ItemProperty HKCU:\Environment -Name Path -ErrorAction SilentlyContinue).Path
+          if ($userPath -like "*$h\.medsearch\bin*") { throw "Uninstalling left the medsearch command on the PATH: $userPath" }
+          if (Test-Path "$h\.medsearch\bin\medsearch.cmd") { throw "Uninstalling left medsearch.cmd behind" }
+          Write-Host "uninstalling took the medsearch command off the PATH"
 
       - uses: actions/upload-artifact@v6
         with:

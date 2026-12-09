@@ -52,7 +52,8 @@ def test_a_search_lists_numbered_results_and_keeps_them_for_the_next_command(ter
     assert "  1. Glioma paper 0" in out and "  3. Glioma paper 2" in out
     kept = json.loads((tmp_path / "cli_last.json").read_text())
     assert [a["title"] for a in kept["articles"]] == [f"Glioma paper {i}" for i in range(3)]
-    assert oct((tmp_path / "cli_last.json").stat().st_mode & 0o777) == "0o600"
+    if sys.platform != "win32":
+        assert oct((tmp_path / "cli_last.json").stat().st_mode & 0o777) == "0o600"
 
     code, out, _ = term("show", "2")
     assert code == 0 and "Glioma paper 1" in out and "Glioma paper 0" not in out
@@ -241,6 +242,7 @@ def test_a_line_ending_in_a_question_mark_is_asked_in_the_shell(term, monkeypatc
 
 # ── The `medsearch` launcher
 
+@pytest.mark.skipif(sys.platform == "win32", reason="a Mac's paths and file modes")
 def test_the_mac_launcher_runs_this_program_and_is_removed_again(client, auth, monkeypatch, tmp_path):
     monkeypatch.setattr(sys, "platform", "darwin")
     monkeypatch.setattr(A, "_MAC_COMMAND", tmp_path / "bin" / "medsearch")

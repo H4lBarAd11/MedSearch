@@ -143,7 +143,8 @@ def test_the_native_app_tells_the_command_line_where_it_is(monkeypatch, tmp_path
     N._tell_command_line(A, 51234)
     assert (tmp_path / "server_port").read_text() == "51234"
     assert (tmp_path / "server_token").read_text() == A.APP_TOKEN
-    assert oct((tmp_path / "server_token").stat().st_mode & 0o777) == "0o600"
+    if sys.platform != "win32":
+        assert oct((tmp_path / "server_token").stat().st_mode & 0o777) == "0o600"
 
 
 def test_the_terminal_gets_the_pdf_the_window_fetched(client, auth):

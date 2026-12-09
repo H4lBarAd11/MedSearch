@@ -1245,8 +1245,18 @@ def run(ctx, parser, argv):
         return 130
 
 
+def _readable_output():
+    """Piped, UTF-8 for the program reading it; Windows would use an old code page."""
+    for stream in (OUT, ERR):
+        try:
+            stream.reconfigure(errors="replace", **({} if stream.isatty() else {"encoding": "utf-8"}))
+        except Exception:
+            pass
+
+
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
+    _readable_output()
     parser = build_parser()
     ctx = Context()
     try:
