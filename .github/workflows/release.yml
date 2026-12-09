@@ -269,6 +269,13 @@ jobs:
             public struct RECT { public int Left, Top, Right, Bottom; }
             [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint msg, IntPtr w, IntPtr l);
             [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
+            [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+            [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+            [DllImport("user32.dll")] static extern void mouse_event(uint f, int x, int y, uint d, IntPtr e);
+            public static void Click() { mouse_event(0x02, 0, 0, 0, IntPtr.Zero); mouse_event(0x04, 0, 0, 0, IntPtr.Zero); }
+            // The window as drawn: GetWindowRect also counts the invisible resize border.
+            [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr h, int a, out RECT r, int size);
+            public static RECT Drawn(IntPtr h) { RECT r; DwmGetWindowAttribute(h, 9, out r, Marshal.SizeOf(typeof(RECT))); return r; }
             public static IntPtr Screen(int x, int y, int w, int h) {
               IntPtr screen = GetDC(IntPtr.Zero), mem = CreateCompatibleDC(screen);
               IntPtr bmp = CreateCompatibleBitmap(screen, w, h), old = SelectObject(mem, bmp);
@@ -438,6 +445,38 @@ jobs:
           if ($code -ne 0) { throw "The update did not end MedSearch cleanly: $code" }
           if (-not $again) { throw "MedSearch did not open again after the update" }
           Write-Host "the close button hid it; an update closed it cleanly and opened it again"
+
+          # The README's Windows picture: one search, light look, the window alone. Never fails the run.
+          try {
+            $p3 = (Get-Content "$h\.medsearch\server_port" -Raw).Trim()
+            $hd = @{ 'X-MedSearch-Token' = (Get-Content "$h\.medsearch\server_token" -Raw).Trim() }
+            foreach ($set in @(@('onboarding/dismiss', '{}'), @('appearance', '{"appearance": "light"}'),
+                               @('sources', '{"sources": ["pubmed", "cochrane", "guidelines", "europepmc", "openalex", "crossref", "clinicaltrials"]}'))) {
+              $null = Invoke-RestMethod "http://127.0.0.1:$p3/$($set[0])" -Method Post -Headers $hd -ContentType 'application/json' -Body $set[1]
+            }
+            Get-Process MedSearch -ErrorAction SilentlyContinue | Stop-Process -Force
+            Start-Sleep 2
+            Start-Process "$dir\MedSearch.exe"
+            $w3 = $null
+            for ($i = 0; $i -lt 90 -and -not $w3; $i++) {
+              Start-Sleep 1
+              $w3 = Get-Process MedSearch -ErrorAction SilentlyContinue |
+                    Where-Object { $_.MainWindowTitle -eq "MedSearch" } | Select-Object -First 1
+            }
+            if (-not $w3) { throw "no window" }
+            Start-Sleep 10
+            [void][Grab]::SetForegroundWindow($w3.MainWindowHandle)
+            $d = [Grab]::Drawn($w3.MainWindowHandle)
+            # The search box: left of the top bar's middle, below the title bar.
+            [void][Grab]::SetCursorPos([int](($d.Left + $d.Right) / 2) - 150, $d.Top + 72)
+            [Grab]::Click(); Start-Sleep 1
+            [System.Windows.Forms.SendKeys]::SendWait("awake craniotomy{ENTER}")
+            Start-Sleep 60
+            [void][Grab]::SetCursorPos(0, 0); Start-Sleep 1
+            $bmp = [System.Drawing.Image]::FromHbitmap([Grab]::Screen($d.Left, $d.Top, $d.Right - $d.Left, $d.Bottom - $d.Top))
+            $bmp.Save("shots\readme-windows.png")
+            Write-Host "README picture: $($bmp.Width)x$($bmp.Height)"
+          } catch { Write-Warning "no README picture: $_" }
 
           Get-Process MedSearch -ErrorAction SilentlyContinue | Stop-Process -Force
           Start-Sleep 2

@@ -86,7 +86,8 @@ and save. Free copies are found through Unpaywall and OpenAlex. With a library p
 paywalled papers your institution subscribes to open through your library login, in a
 browser window inside the app that remembers the login.
 
-**AI, if you want it.** With a Claude API key: a one-line takeaway on every result, a
+**AI, if you want it.** With a Claude or OpenRouter key, or a free model on your own
+computer, iPhone or iPad: a one-line takeaway on every result, a
 streamed synthesis across all of them, an *Explain* for any single paper, and a research
 assistant that answers from the papers on screen and cites them by number. The *AI* tab in
 the bottom bar has the switch that turns all of it off, what it has cost this month, and a
@@ -108,6 +109,13 @@ iPhone's own setting as it changes), Light or Dark.
 Windows: a quick search from anywhere, your recent searches, and the default source for
 quick searches. Closing the window leaves it there; *Quit* (or ⌘Q on a Mac) ends it.
 Settings can open it at login, window closed, ready in the menu bar or by the clock.
+
+**Keyboard and accessibility.** On a Mac, the Search and AI menus do from the keyboard what
+the buttons do (⌘S saves a search, ⌘E exports, ⇧⌘S writes a synthesis); article windows
+take ⌘[, ⌘] and ⌘R, and the PDF view ⌘+, ⌘− and ⌘0. On Windows, Ctrl+W closes the window
+you're in. VoiceOver can jump from paper to paper by heading and says when a search, an
+explanation or an answer is ready; the largest text sizes fit on the screen, and with
+Increase Contrast on, coloured words are darker.
 
 ---
 
@@ -193,6 +201,11 @@ and installs the app again (with the iPhone unlocked, on the Mac's Wi-Fi or plug
 makes it a year. Running the script again after a `git pull` installs the new version.
 
 API keys typed on the iPhone are kept in its Keychain.
+
+On iOS 26 and later, an answer the AI is writing goes on while you are in another app,
+shown on the lock screen and in the Dynamic Island, where it can be stopped. The model
+inside MedSearch pauses there instead (iOS lets no app use the graphics chip in the
+background) and goes on when you come back.
 
 ## Updates
 
@@ -354,18 +367,26 @@ conversation with the assistant costs a few cents.
 Under **Settings ▸ AI provider ▸ Local**, the AI features use a model that runs on your
 computer, or on another one of yours. There is no key and nothing to pay.
 
-**In MedSearch** (the Mac and Windows apps): no other app is needed.
+**In MedSearch** (on a Mac, on Windows, and on iPhone and iPad): no other app is needed.
 
 1. In Settings, pick **Local**, then **In MedSearch**.
 2. Press **Download** next to a model. MedSearch suggests the one that suits your
    computer's memory: Qwen3.5 4B (3 GB) for 8 GB, Qwen3.5 9B (5.7 GB) for 16 GB, Qwen3 14B
-   (9 GB) for 32 GB. It is downloaded once, from Hugging Face, and checked.
+   (9 GB) for 32 GB; an iPhone or iPad suggests the size it can run. It is downloaded
+   once, from Hugging Face, and checked.
 3. Pick it, and save.
 
 MedSearch starts the model only while you use AI, and stops it after five idle minutes,
 which frees its memory (about 6 GB for Qwen3.5 9B). The model runs with no network: it
 answers only MedSearch, on this computer, and on a Mac it runs in a sandbox that blocks
 the internet.
+
+A Qwen3.5 model reads up to 32,000 tokens at once, as far as the memory allows: enough for
+a whole paper, which takes it a minute or two. With a local model, Explain and the
+assistant read the whole paper when it is free (on PubMed Central, or as a free PDF),
+not just the abstract. In the app for macOS 26 and on iPhone and iPad, that includes
+free PDFs from journals that first check for a robot, such as the Journal of
+Neurosurgery: MedSearch opens them in a browser you don't see.
 
 **Ollama or LM Studio**, if you already use one:
 
@@ -391,7 +412,8 @@ Tailscale address or name works too, from anywhere.
 shows what they have actually cost this month, counted from the token usage each reply
 reports, broken down by what was asked of it. A **monthly limit** can be switched on beside
 it: once the month's spending reaches it, the AI features stop and say so, and searching
-carries on untouched (a limit of $0 means no AI at all). For a limit that MedSearch itself
+carries on untouched (a limit of $0 means no AI at all). Local models cost nothing, so
+the limit doesn't apply to them. For a limit that MedSearch itself
 cannot exceed, give the machine its own API key in its own Anthropic console workspace and
 set the spend limit there. When OpenRouter is the provider in use, the figure counted is
 the one OpenRouter itself reports for each call.
