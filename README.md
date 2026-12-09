@@ -22,8 +22,9 @@ tabs.
 
 <table>
   <tr>
-    <td align="center" width="50%"><img src="docs/readme/screenshot-mac.png" alt="MedSearch on macOS, in dark mode, showing the results for 'awake craniotomy' from all seven sources"><br><sub>macOS</sub></td>
-    <td align="center" width="50%"><img src="docs/readme/screenshot-windows.png" alt="MedSearch on Windows 11, in light mode, showing the results for the same search"><br><sub>Windows</sub></td>
+    <td align="center" width="43%"><img src="docs/readme/screenshot-mac.png" alt="MedSearch on macOS 26, in dark mode, showing 105 results for 'awake craniotomy' from all sixteen sources"><br><sub>macOS</sub></td>
+    <td align="center" width="43%"><img src="docs/readme/screenshot-windows.png" alt="MedSearch on Windows, in light mode, showing the results for the same search from seven sources"><br><sub>Windows</sub></td>
+    <td align="center" width="14%"><img src="docs/readme/screenshot-iphone.png" alt="MedSearch on iPhone, in dark mode, showing 114 results for the same search from all sixteen sources"><br><sub>iPhone</sub></td>
   </tr>
 </table>
 

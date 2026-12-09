@@ -149,5 +149,14 @@ extension View {
         #endif
     }
 
+    /// A 44-point target on iOS that takes no room: the glyph keeps its own size in the layout.
+    @ViewBuilder func touchTargetInPlace() -> some View {
+        #if os(iOS)
+        padding(14).contentShape(.rect).padding(-14)
+        #else
+        self
+        #endif
+    }
+
     func hoverShade() -> some View { modifier(Shade(shape: Capsule())) }
 }

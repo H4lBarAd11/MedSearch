@@ -7,6 +7,7 @@ one line per change, in plain words, no internals.
 ## 3.3
 
 - MedSearch works from a terminal too. Install the `medsearch` command under Settings ▸ Command line, then type `medsearch` for a search prompt, or one command at a time: `medsearch search "glioma surgery" --from 2020`, then `show 3`, `open 3`, `pdf 1-3` (an open copy, else through your library, else Sci-Hub), `cites 2`, `explain 2`, `synth`, `ask "…"`, `export bib`, `zotero`, `saved`, `history`, `settings` and more (`medsearch --help` lists them). It shares the app's history, saved searches, settings, keys and AI, and `--json` gives results to other programs. The window's results stay as they are.
+- The × that removes an author, institution or languages filter sits in the middle of its pill, in the app for macOS 26 and for iPhone and iPad. Before, on a Mac it sat too high.
 
 ## 3.2
 

@@ -228,7 +228,7 @@ private struct Chips: View {
         HStack(spacing: 6) {
             Text("\(Text("\(kind):").foregroundStyle(Color.soft)) \(text)").lineLimit(1)
             Button("Remove \(kind.lowercased())", systemImage: "xmark", action: clear).labelStyle(.iconOnly).buttonStyle(ShadedPlain(shape: Circle(), reach: 4)).foregroundStyle(Color.soft)
-                .touchTarget().padding(.vertical, -12)
+                .touchTargetInPlace()
         }
         .font(.callout).padding(.horizontal, 12).padding(.vertical, 5)
         .glassEffect(.regular, in: .capsule)
