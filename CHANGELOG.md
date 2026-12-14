@@ -4,7 +4,7 @@ The newest version first. MedSearch shows the entry for a new version in the
 update prompt, so this file is what a user reads before choosing to update:
 one line per change, in plain words, no internals.
 
-## 3.4
+## 3.3.1
 
 - The model MedSearch runs itself no longer takes more and more memory the longer you use it. It kept earlier texts, up to 8 GB of them; now it keeps 1 GB at most, enough to go back to a paper quickly. This is on Mac and Windows.
 
