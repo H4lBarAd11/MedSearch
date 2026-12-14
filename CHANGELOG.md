@@ -4,6 +4,10 @@ The newest version first. MedSearch shows the entry for a new version in the
 update prompt, so this file is what a user reads before choosing to update:
 one line per change, in plain words, no internals.
 
+## 3.4
+
+- The model MedSearch runs itself no longer takes more and more memory the longer you use it. It kept earlier texts, up to 8 GB of them; now it keeps 1 GB at most, enough to go back to a paper quickly. This is on Mac and Windows.
+
 ## 3.3
 
 - MedSearch works from a terminal too. Install the `medsearch` command under Settings ▸ Command line, then type `medsearch` for a search prompt, or one command at a time: `medsearch search "glioma surgery" --from 2020`, then `show 3`, `open 3`, `pdf 1-3` (an open copy, else through your library, else Sci-Hub), `cites 2`, `explain 2`, `synth`, `ask "…"`, `export bib`, `zotero`, `saved`, `history`, `settings` and more (`medsearch --help` lists them). It shares the app's history, saved searches, settings, keys and AI, and `--json` gives results to other programs. The window's results stay as they are.

@@ -215,6 +215,12 @@ def test_it_starts_on_this_computer_only_and_with_nothing_that_reaches_out(runni
         assert args[0] == "/usr/bin/sandbox-exec" and "(deny network-outbound)" in args[2]
 
 
+def test_the_prompts_it_keeps_have_a_limit(running):
+    R.ensure("tiny")
+    args, _ = running.started[0]
+    assert args[args.index("--cache-ram") + 1] == "1024"
+
+
 def test_its_password_is_new_each_start_and_sent_only_to_it(running):
     base = R.ensure("tiny")
     first = R.headers_for(base + "/v1/chat/completions")

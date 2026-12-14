@@ -53,6 +53,7 @@ _IOS = sys.platform == "ios"
 _IOS_ROOM = 1_500_000_000   # bytes beside the model file: its working memory, and MedSearch's
 _IOS_WORK = 1_000_000_000   # bytes beside the model and its text: llama.cpp's working memory, and MedSearch's
 _CONTEXTS = (32768, 16384, 8192)
+_OLD_PROMPTS = 1024         # MB of earlier prompts kept for going back to them; llama-server's own limit is 8192
 _BINARY_NAME = "llama-server.exe" if _WINDOWS else "llama-server"
 
 # Everything may run as usual except reaching another computer.
@@ -305,7 +306,7 @@ def ensure(model_id):
         key, ctx = secrets.token_hex(24), _context_size(model_id)
         args = [str(exe), "-m", str(path_of(model_id)), "--host", "127.0.0.1", "--port", str(port),
                 "--offline", "--no-webui", "--jinja", "--reasoning-budget", "0",
-                "-c", str(ctx), "-np", "1", "-fa", "on", "--no-mmproj"]
+                "-c", str(ctx), "-np", "1", "-fa", "on", "--no-mmproj", "--cache-ram", str(_OLD_PROMPTS)]
         if sys.platform == "darwin" and Path("/usr/bin/sandbox-exec").exists():
             args = ["/usr/bin/sandbox-exec", "-p", _SANDBOX] + args
         # Nothing of MedSearch's own surroundings: no proxy, no settings for the server.
